@@ -55,7 +55,10 @@ final class SettingsSchema {
             LANGUAGE = "language",
             // next update (owner 2026-11-24): the game's launcher music on the launcher (MenuMusic), on by default; settings/
             // menu-music.txt = "off" when off (no file when on), read by the app's launcher (MenuMusicPlayer)
-            MENU_MUSIC = "menuMusic";
+            MENU_MUSIC = "menuMusic",
+            // fork (okkyun7-cmd 2026-11-30): the Vulkan driver of the game (TurnipDriver); settings/gpu-driver.txt, read by the loader
+            // when the game starts (debug/cpp/turnip_choice.h); Automatic = no file
+            GPU_DRIVER = "gpuDriver";
     /** Values of screenFill. */
     static final int SCREEN_FIT = 0, SCREEN_FILLED = 1;
     /** Values of touchControls. */
@@ -136,6 +139,8 @@ final class SettingsSchema {
             SettingSpec.choice(LANGUAGE, "Performance", "Language", GameLanguage.IDS, GameLanguage.LABELS, GameLanguage.DEFAULT, false),
             // next update: the launcher music, the app's own row (same group as the app icon); the launcher shows it on Performance
             SettingSpec.toggleOn(MENU_MUSIC, "Performance", "Menu music"),
+            // fork: the graphics driver, the app's own row (same group); A on the row imports a Turnip driver .zip (SettingsScreen)
+            SettingSpec.choice(GPU_DRIVER, "Performance", "Graphics driver", TurnipDriver.IDS, TurnipDriver.LABELS, TurnipDriver.AUTO, false),
             // Update 1 P6 My Music: the mode, the volume steps (MyMusicSettings.VOLUMES, default 80 %) and the order
             SettingSpec.choice(MY_MUSIC, "Music", "Mode", new String[] {"off", "everywhere"}, new String[] {"Off", "Everywhere"},
                     MY_MUSIC_OFF, false),
@@ -299,6 +304,7 @@ final class SettingsSchema {
             return value == RumbleMapper.OFF ? HINT_HAPTICS_OFF : value == RumbleMapper.FULL ? HINT_HAPTICS_FULL : HINT_HAPTICS_LIGHT;
         }
         if (key.equals(APP_ICON)) return HINT_APP_ICON;
+        if (key.equals(GPU_DRIVER)) return TurnipDriver.hint(value);
         if (key.equals(LANGUAGE)) return GameLanguage.HINT;
         if (value == 100) return null;
         if (key.equals(WORLD_TRAFFIC)) return "Moving cars the game adds around you.";

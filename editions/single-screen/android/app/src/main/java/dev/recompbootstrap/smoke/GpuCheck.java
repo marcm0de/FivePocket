@@ -56,6 +56,7 @@ final class GpuCheck {
                     }
                 });
                 line = answer == null ? "" : answer;
+                TurnipDriver.keepProbe(filesDir, line);   // (fork: the loader's Adreno 722 test reads the system driver's device id)
             }
             return line;
         }

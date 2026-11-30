@@ -25,37 +25,115 @@
 #include <android/native_window_jni.h>
 #if RECOMP_TURNIP
 #include <sys/system_properties.h>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include "turnip_choice.h" // the Turnip default-on path (debug builds)
 #endif
 
 namespace {
 #if RECOMP_TURNIP
-// Turnip default-on path (lead 2026-11-24; RECOMP_TURNIP builds only = debug test copies). The choice (turnip_choice.h): Turnip on the
-// Adreno 730 by default, diag-turnip-off forces the system driver, diag-turnip forces Turnip. When Turnip is chosen the probe library
-// (libturnip_probe.so: libadrenotools + the packaged driver) opens it before the game library, and the handle goes to the game
+// Turnip default-on path (lead 2026-11-24; RECOMP_TURNIP builds only). The choice (turnip_choice.h). When Turnip is chosen the probe
+// library (libturnip_probe.so: libadrenotools + the chosen driver) opens it before the game library, and the handle goes to the game
 // library's recomp_vk_loader_v1 before its entry point; without that hook, or with no handle, the system driver stays.
+// Fork (2026-11-30): the player's setting (settings/gpu-driver.txt), the player's own driver (files/turnip/custom/), the Duo's
+// Adreno 722, and a guard against a driver that stops the game at its start (files/turnip/start-pending.txt, failed.txt).
+std::string readSmall(const std::string& file){
+    std::string out;FILE* f=std::fopen(file.c_str(),"re");if(!f)return out;
+    char buffer[512];const std::size_t n=std::fread(buffer,1,sizeof buffer-1,f);std::fclose(f);
+    out.assign(buffer,n);return out;
+}
+bool writeSmall(const std::string& file,const char* text){
+    FILE* f=std::fopen(file.c_str(),"we");if(!f)return false;
+    const bool ok=std::fputs(text,f)>=0;return std::fclose(f)==0 && ok;
+}
+// GpuCheck's probe line, kept by the launcher (GpuCheck.KEEP): "... device_id=<n> ... device=<name>".
+void gpuProbe(const std::string& files,std::uint32_t& deviceId,std::string& name){
+    const std::string line=readSmall(files+"/turnip/gpu-probe.txt");
+    const auto id=line.find(" device_id=");
+    if(id!=std::string::npos)deviceId=static_cast<std::uint32_t>(std::strtoul(line.c_str()+id+11,nullptr,10));
+    const auto dev=line.find(" device=");
+    if(dev!=std::string::npos){name=line.substr(dev+8);while(!name.empty() && (name.back()=='\n' || name.back()=='\r'))name.pop_back();}
+}
+std::string nativeDir(){
+    Dl_info info{};
+    if(!dladdr(reinterpret_cast<void*>(&nativeDir),&info) || !info.dli_fname)return {};
+    std::string p=info.dli_fname;const auto slash=p.rfind('/');
+    return slash==std::string::npos?std::string{}:p.substr(0,slash+1);
+}
+std::string turnipPending; // the start-pending marker of this start (empty: none written)
+std::string turnipLastStart; // files/turnip/last-start.txt of this start (empty: Turnip was not chosen)
+void turnipStarted(){ // the game got past its start: the guard's marker goes (from the timer, or when the entry returns)
+    static std::atomic_flag done=ATOMIC_FLAG_INIT;
+    if(turnipPending.empty() || done.test_and_set())return;
+    ::unlink(turnipPending.c_str());
+    __android_log_print(ANDROID_LOG_INFO,"RecompPrivateTrace","TURNIP_GUARD cleared");
+}
 void* turnipOpenChosen(const std::string& files){
     char soc[PROP_VALUE_MAX]={},platform[PROP_VALUE_MAX]={};
     __system_property_get("ro.soc.model",soc);
     __system_property_get("ro.board.platform",platform);
-    const bool off=::access((files+"/private-trace/diag-turnip-off").c_str(),F_OK)==0;
-    const bool on=::access((files+"/private-trace/diag-turnip").c_str(),F_OK)==0;
-    const turnip_choice::Choice choice=turnip_choice::decide(off,on,soc,platform);
-    __android_log_print(ANDROID_LOG_INFO,"RecompPrivateTrace","TURNIP_CHOICE driver=%s reason=%s soc=%s platform=%s",
-        choice.turnip?"turnip":"system",choice.reason,soc[0]?soc:"-",platform[0]?platform:"-");
+    const std::string turnipDir=files+"/turnip/";
+    const std::string bundledDir=nativeDir();
+    const std::string customDir=turnipDir+"custom/";
+    std::uint32_t deviceId=0;std::string gpuName;gpuProbe(files,deviceId,gpuName);
+    std::string kgsl=readSmall("/sys/class/kgsl/kgsl-3d0/gpu_model");
+    while(!kgsl.empty() && (kgsl.back()=='\n' || kgsl.back()=='\r'))kgsl.pop_back();
+    turnip_choice::Inputs in;
+    in.offSwitch=::access((files+"/private-trace/diag-turnip-off").c_str(),F_OK)==0;
+    in.onSwitch=::access((files+"/private-trace/diag-turnip").c_str(),F_OK)==0;
+    const std::string pref=readSmall(files+"/settings/gpu-driver.txt");
+    in.pref=turnip_choice::parsePref(pref.empty()?nullptr:pref.c_str());
+    in.bundledPresent=!bundledDir.empty() && ::access((bundledDir+"libvulkan_freedreno.so").c_str(),R_OK)==0;
+    in.customPresent=::access((customDir+"libvulkan_freedreno.so").c_str(),R_OK)==0;
+    // The guard: a marker left by the last start means it never got past its first seconds.
+    const std::string pending=turnipDir+"start-pending.txt";
+    const std::string left=readSmall(pending);
+    if(!left.empty()){
+        writeSmall(turnipDir+"failed.txt",left.c_str());::unlink(pending.c_str());
+        __android_log_print(ANDROID_LOG_WARN,"RecompPrivateTrace","TURNIP_GUARD last-start-failed source=%s",left.c_str());
+    }
+    const std::string failed=readSmall(turnipDir+"failed.txt");
+    in.failedLast=turnip_choice::parseSource(failed.empty()?nullptr:failed.c_str());
+    in.a722=turnip_choice::adreno722(deviceId,gpuName.c_str(),kgsl.c_str(),soc);
+    in.a730=turnip_choice::adreno730(soc,platform);
+    const turnip_choice::Choice choice=turnip_choice::decide(in);
+    __android_log_print(ANDROID_LOG_INFO,"RecompPrivateTrace",
+        "TURNIP_CHOICE driver=%s source=%s reason=%s soc=%s platform=%s gpu_id=%u gpu=%s kgsl=%s bundled=%d custom=%d",
+        choice.turnip?"turnip":"system",turnip_choice::word(choice.source),choice.reason,soc[0]?soc:"-",platform[0]?platform:"-",
+        deviceId,gpuName.empty()?"-":gpuName.c_str(),kgsl.empty()?"-":kgsl.c_str(),int(in.bundledPresent),int(in.customPresent));
+    // What the launcher shows on the Graphics driver row (TurnipDriver.LAST): the driver this start used, and why.
+    {
+        char last[160];std::snprintf(last,sizeof last,"%s %s %s\n",choice.turnip?"turnip":"system",turnip_choice::word(choice.source),
+            choice.reason);
+        ::mkdir(turnipDir.c_str(),0700);writeSmall(turnipDir+"last-start.txt",last);
+        if(choice.turnip)turnipLastStart=turnipDir+"last-start.txt";
+    }
     if(!choice.turnip)return nullptr;
     void* probe=dlopen("libturnip_probe.so",RTLD_NOW|RTLD_LOCAL);
     if(!probe){const char* why=dlerror();
         __android_log_print(ANDROID_LOG_WARN,"RecompPrivateTrace","TURNIP_OPEN result=no-probe-library %s",why?why:"-");return nullptr;}
-    const auto open=reinterpret_cast<void*(*)(const char*)>(dlsym(probe,"recomp_turnip_open_v1"));
+    const auto open=reinterpret_cast<void*(*)(const char*,const char*)>(dlsym(probe,"recomp_turnip_open_v2"));
     if(!open){__android_log_print(ANDROID_LOG_WARN,"RecompPrivateTrace","TURNIP_OPEN result=no-open-entry");return nullptr;}
-    return open(files.c_str());
+    if(writeSmall(pending,turnip_choice::word(choice.source))){
+        turnipPending=pending;
+        try{std::thread([]{std::this_thread::sleep_for(std::chrono::seconds(45));turnipStarted();}).detach();}catch(...){}
+    }
+    return open(files.c_str(),(choice.source==turnip_choice::Source::Custom?customDir:bundledDir).c_str());
 }
 void turnipHandOff(void* library,void* handle){
-    if(!handle)return;
+    if(!handle){ // chosen but not opened (no driver file, the probe library refused): the system driver runs
+        if(!turnipLastStart.empty())writeSmall(turnipLastStart,"system none driver-not-opened\n");
+        turnipStarted();return;
+    }
     const auto take=reinterpret_cast<int(*)(void*)>(dlsym(library,"recomp_vk_loader_v1"));
     const int taken=take?take(handle):-1;
     __android_log_print(ANDROID_LOG_INFO,"RecompPrivateTrace","TURNIP_HANDOFF result=%s",taken==1?"taken":taken==0?"too-late":"no-hook-in-library");
+    // Fork: a game library without the hook (or one that took it too late) runs on the system driver; the Graphics driver row says so.
+    if(taken!=1 && !turnipLastStart.empty()){
+        writeSmall(turnipLastStart,taken==0?"system none hook-too-late\n":"system none game-code-has-no-driver-hook\n");
+        turnipStarted();
+    }
 }
 #endif
 std::atomic_flag prepared=ATOMIC_FLAG_INIT;
@@ -357,6 +435,9 @@ Java_dev_recompbootstrap_smoke_PrivateTraceActivity_runTrace(JNIEnv* env,jclass,
             (frameMode==3?entryV3(static_cast<int>(arguments.size()),argv.data(),&liveCallbacks):
             (frameMode==2?entryV2(static_cast<int>(arguments.size()),argv.data(),&callbacks):
                 entry(static_cast<int>(arguments.size()),argv.data()))));
+#if RECOMP_TURNIP
+        turnipStarted(); // the game ran and returned: the driver did not stop its start
+#endif
         std::fflush(stdout);
         if(dup2(original,STDOUT_FILENO)<0)_exit(125);
         close(original);reader.join();

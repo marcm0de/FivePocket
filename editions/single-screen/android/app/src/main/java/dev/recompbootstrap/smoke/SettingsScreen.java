@@ -62,7 +62,7 @@ final class SettingsScreen {
 
     /** True while every command belongs to the model: a question is open or a save is running. */
     boolean capturing() {
-        return saving || savesBusy || addingDlc || model.overlay() != MenuModel.OVERLAY_NONE || model.pendingAction() != MenuModel.ACTION_NONE;
+        return saving || savesBusy || addingDlc || importingDriver || model.overlay() != MenuModel.OVERLAY_NONE || model.pendingAction() != MenuModel.ACTION_NONE;
     }
 
     /** True when the highlight can go from the category's name into its rows. */
@@ -98,6 +98,8 @@ final class SettingsScreen {
             host.push(new ModsScreen(owner.modsWarning()));   // Update 1: A on Script mods opens the Mods page
         } else if (command == NavInput.CONFIRM && dlcAddAsked(model.focused())) {
             addDlc();   // next update: A on the DLC row adds the player's own packs from a folder
+        } else if (command == NavInput.CONFIRM && driverImportAsked(model.focused())) {
+            importDriver();   // fork: A on the Graphics driver row imports a Turnip driver .zip
         } else if (command == NavInput.LEFT || command == NavInput.RIGHT || command == NavInput.CONFIRM) {
             forward(command, repeat);
         }
@@ -259,6 +261,10 @@ final class SettingsScreen {
             savesPicked(requestCode, resultCode == Activity.RESULT_OK && data != null ? data.getData() : null);
             return;
         }
+        if (requestCode == REQUEST_DRIVER) {
+            driverPicked(resultCode == Activity.RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (requestCode != REQUEST_DLC) return;
         final Uri tree = resultCode == Activity.RESULT_OK && data != null ? data.getData() : null;
         if (tree == null) return;   // closed without a choice: nothing changes
@@ -290,6 +296,66 @@ final class SettingsScreen {
                 owner.render();
             }
         });
+    }
+
+    // ------------------------------------------------------------------------------------------ Graphics driver (fork)
+
+    static final int REQUEST_DRIVER = 0x7D1;
+    private boolean importingDriver;
+
+    /** A (or a tap) on the highlighted Graphics driver row opens the file picker; LEFT / RIGHT still switch the row. */
+    private boolean driverImportAsked(int row) {
+        return row >= 0 && SettingsSchema.GPU_DRIVER.equals(model.rowKey(row)) && model.rowEnabled(row) && !dirty() && !capturing();
+    }
+
+    private void importDriver() {
+        if (host.gameRunning()) {
+            model.note(TurnipDriver.TEXT_GAME_RUNNING);
+            owner.render();
+            return;
+        }
+        host.startForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/zip", "application/x-zip-compressed", "application/octet-stream"})
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true), REQUEST_DRIVER);
+    }
+
+    /** The picker's answer: TurnipDriver (pure Java) copies the driver out of the .zip, off the UI thread. */
+    private void driverPicked(final Uri uri) {
+        if (uri == null) return;   // closed without a choice: nothing changes
+        if (!ModsImport.localProvider(uri.getAuthority())) {
+            model.note(ModsImport.TEXT_CLOUD);
+            owner.render();
+            return;
+        }
+        final File filesDir = host.filesDir();
+        final ContentResolver resolver = host.activity().getContentResolver();
+        final boolean selected = TurnipDriver.LABELS[TurnipDriver.CUSTOM].equals(rowValue(SettingsSchema.GPU_DRIVER));
+        final String[] sentence = new String[1];
+        importingDriver = true;
+        model.note(TurnipDriver.TEXT_IMPORTING);
+        owner.render();
+        host.background(new Runnable() {
+            @Override public void run() {
+                try (java.io.InputStream in = resolver.openInputStream(uri)) {
+                    if (in == null) throw new IOException("the file could not be opened");
+                    TurnipDriver.Result r = TurnipDriver.importZip(filesDir, in);
+                    sentence[0] = r.sentence + (r.ok && !selected ? TurnipDriver.TEXT_SELECT : "");
+                } catch (IOException | RuntimeException e) {
+                    sentence[0] = "The driver could not be imported (" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + ").";
+                }
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                importingDriver = false;
+                model.note(sentence[0]);
+                owner.render();
+            }
+        });
+    }
+
+    private String rowValue(String key) {
+        for (int i = 0; i < model.rowCount(); ++i) if (key.equals(model.rowKey(i))) return model.rowValue(i);
+        return null;
     }
 
     private boolean rowValueOn(String key) {
@@ -365,6 +431,10 @@ final class SettingsScreen {
                 addDlc();
                 return true;
             }
+            if (index >= 0 && index < rows.length && rows[index] == model.focused() && driverImportAsked(rows[index])) {   // (fork: as A)
+                importDriver();
+                return true;
+            }
         }
         if (!pages.tap(model, nav, base, index)) return false;
         settle();
@@ -420,6 +490,7 @@ final class SettingsScreen {
         host.background(new Runnable() {
             @Override public void run() {
                 try {
+                    TurnipDriver.refreshStatus(filesDir);   // (fork: the Graphics driver row's help line)
                     Capabilities found = CapabilityScanner.load(filesDir, inputOption);
                     result[0] = found;
                     result[1] = store(filesDir).load(found);
@@ -476,6 +547,7 @@ final class SettingsScreen {
                     final android.content.Context app = host.activity().getApplicationContext();
                     host.background(new Runnable() {
                         @Override public void run() {
+                            TurnipDriver.clearFailed(filesDir);   // (fork: a save gives a driver that stopped a start another chance)
                             AppIcon.reconcile(app);
                         }
                     }, new Runnable() {
