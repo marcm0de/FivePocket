@@ -21,7 +21,7 @@ on:
         required: false
         default: 'a722'
 permissions:
-  contents: read
+  contents: write   # (the apk-unsigned branch: the aligned unsigned APK, for signing off GitHub)
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -80,6 +80,15 @@ jobs:
             echo "No signing secrets: the APK is unsigned (sign it before installing)."
             cp "$APK" "$OUT/$NAME-unsigned.apk"
           fi
+      - name: Push the aligned unsigned APK to the apk-unsigned branch
+        run: |
+          APK=$(ls editions/single-screen/android/app/build/outputs/apk/public/*.apk | head -1)
+          D="$RUNNER_TEMP/apkbranch"; mkdir -p "$D"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$APK" "$D/FivePocket-duo-unsigned.apk"
+          cd "$D" && git init -q -b apk-unsigned && git config user.name ci && git config user.email ci@users.noreply.github.com
+          echo "${GITHUB_SHA}" > SOURCE_COMMIT.txt
+          git add -A && git commit -q -m "unsigned APK of ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" apk-unsigned
       - uses: actions/upload-artifact@v4
         with:
           name: FivePocket-single-screen-apk
