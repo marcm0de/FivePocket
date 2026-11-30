@@ -26,6 +26,36 @@
 - 이름이 `TU_`, `FD_`, `IR3_`, `MESA_`로 시작하는 것만 받습니다. 예: `TU_DEBUG=...`
 - Mesa 셰이더 캐시는 따로 정하지 않으면 `files/turnip/shader-cache`에 저장됩니다.
 
+## Retroid Pocket Duo 최적화
+
+Duo는 다음 중 하나로 알아봅니다.
+
+- GPU 검사 결과의 기기 ID가 `0x43020100`(Adreno 722)인 경우
+- 기기 이름에 "Retroid"와 "Duo"가 들어 있고 "Lite"는 없는 경우 (Duo Lite는 Adreno 610이라 제외)
+
+**첫 실행 설정 (`DuoProfile.applyDefaults`)**
+
+- 설정을 한 번도 저장한 적 없는 Duo에서만, 한 번 **Battery 프리셋**을 저장합니다.
+  - 30 fps 제한(원래 콘솔과 같은 값, 고른 프레임 간격) + 100 % 렌더 + FSR 1
+  - 기본값인 60 fps(Max)는 Adreno 722로는 유지할 수 없습니다. 프로젝트가 측정한 훨씬 큰 Adreno 730에서도 약 25 fps였습니다.
+- 이미 설정을 저장한 적이 있으면 건드리지 않습니다.
+- 적용했다는 기록은 `settings/duo-defaults.txt`에 남습니다. 이후에는 사용자가 고른 값이 항상 유지됩니다.
+
+**화면 주사율 (`DuoProfile.applyRefresh`)**
+
+게임 화면을 띄울 때, 프레임 제한이 고르게 나뉘는 주사율로 화면 모드를 요청합니다.
+
+| 프레임 제한 | 주사율 |
+|---|---|
+| 30 / 60 fps | 60 Hz (120 Hz보다 화면 갱신 부담이 절반) |
+| 40 / 24 fps | 120 Hz (60 Hz는 40과 24의 배수가 아님) |
+| 제한 없음 / 자동 | 시스템에 맡김 |
+
+**그 밖에**
+
+- **Graphics driver**의 Automatic은 Duo에서 Turnip을 고릅니다.
+- CPU 코어 배치는 원래 소스(`runtime/cpu_topology.h`)가 커널이 알려주는 코어 구성으로 정하기 때문에, Q7790에도 따로 손대지 않고 맞게 동작합니다.
+
 ## 빌드
 
 ```
@@ -41,5 +71,5 @@ cd editions/single-screen/android
 
 GitHub Actions의 **build single-screen APK (fork)** 워크플로를 실행해도 APK를 만들 수 있습니다.
 
-- 저장소 시크릿 `FP_SIGNING_KEY_PEM`과 `FP_SIGNING_CERT_DER_B64`를 넣어 두면 그 키로 서명합니다.
-- 지금 설치된 앱과 **같은 키**로 서명해야 앱을 지우지 않고 덮어 설치할 수 있습니다. 앱을 지우면 세이브도 지워집니다.
+- 저장소 시크릿 `FP_SIGNING_KEY_PEM`과 `FP_SIGNING_CERT_DER_B64`를 넣어 두면 본인 키로 서명합니다. 넣지 않으면 서명하지 않은 APK가 나옵니다.
+- 업데이트할 때는 늘 **같은 키**로 서명해야 앱을 지우지 않고 덮어 설치할 수 있습니다. 앱을 지우면 세이브도 지워집니다.

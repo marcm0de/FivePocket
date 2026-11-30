@@ -117,6 +117,7 @@ final class AppIcon {
         } catch (Exception e) {
             Log.w(ShipLog.TAG, "BUNDLE_CHOICES: " + e.getClass().getSimpleName());
         }
+        DuoProfile.atStart(context.getFilesDir(), running);   // (fork: the Retroid Pocket Duo's first-run settings, once)
         reconcile(context);
     }
 

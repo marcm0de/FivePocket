@@ -101,6 +101,7 @@ public final class ShipStartActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 AppIcon.reconcile(app);   // the launcher icon Settings > App icon saved (2026-11-22, owner)
+                if (!gameRunning) DuoProfile.atStart(filesDir, () -> gameRunning);   // (fork: the Retroid Pocket Duo's first-run settings, once)
                 // a menu-sound switch left by a launcher that died during the step (TU27 2026-11-24): only a stale one goes
                 if (MenuSoundsPrep.clearIfStale(filesDir, System.currentTimeMillis())) Log.i(TAG, "MENU_SOUNDS_PASS stale switch removed at start");
                 if (!gameRunning && VerifiedExtractor.begin()) {   // next update: never beside an import, never while the game runs
