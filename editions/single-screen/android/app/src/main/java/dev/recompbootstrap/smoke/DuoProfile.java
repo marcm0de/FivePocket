@@ -6,15 +6,14 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Fork (okkyun7-cmd, 2026-11-30): the Retroid Pocket Duo (Dragonwing Q7790, Adreno 722 at about 1150 MHz, 8 GB; top screen
- * 5.5-inch 1920x1080 OLED at 120 Hz). Two things, both built on what the app already has:
+ * 5.5-inch 1920x1080 OLED at 120 Hz), built on what the app already has:
  *
  *  1. First-run settings (applyDefaults): the Adreno 722 is a much smaller GPU than the Adreno 730 the project measured at about
  *     25 fps, so the 60 fps cap (Max, the default preset) cannot hold. On a Duo whose player has never saved settings, the app saves
  *     the Battery preset once: the game's original 30 fps cap with even pacing (diag-pace-30), 100 % render size, FSR 1. Recorded in
  *     settings/duo-defaults.txt, so it happens once; the player's later choices always stand.
- *  2. Display refresh (refreshFor, used by the game window): a frame cap only paces evenly at a refresh rate that is a multiple of it.
- *     30 and 60 fps go to 60 Hz (half the panel's scan-out work of 120 Hz), 40 and 24 fps stay at 120 Hz (3 and 5 refreshes a
- *     frame; 60 Hz is no multiple of either), no cap or the automatic one keeps the system's choice.
+ * The display refresh is left to the game: its standing switch diag-fr-120 asks Android for 120 Hz (direct_present.h,
+ * fr_vote.h) and the presenter plans its pacing on that grid; 30, 40 and 24 fps all divide 120 evenly.
  *
  * Detection (isDuo): the GPU probe's device id 0x43020100 (Adreno 722, TurnipDriver.GPU_PROBE), or Build names "Retroid" with
  * "Duo" and not "Lite" (the Duo Lite is an Adreno 610).
@@ -100,74 +99,5 @@ final class DuoProfile {
         File dir = record.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("no settings folder");
         AtomicFiles.write(record, (what + "\n").getBytes(StandardCharsets.US_ASCII));
-    }
-
-    // ---------------------------------------------------------------------------------------------- 2. display refresh
-
-    /** The frame cap the game will run with, from its switch files (RuntimeMapping): 30, 40, 24, 60, or 0 (none / automatic). */
-    static int capFps(File filesDir) {
-        if (on(filesDir, RuntimeMapping.PACE_AUTO)) return 0;
-        if (on(filesDir, RuntimeMapping.PACE_40)) return 40;
-        if (on(filesDir, RuntimeMapping.PACE_24)) return 24;
-        if (on(filesDir, RuntimeMapping.PACE_30)) return 30;
-        if (on(filesDir, RuntimeMapping.LIMIT30) && !on(filesDir, RuntimeMapping.LIMIT60)) return 30;
-        return 60;
-    }
-
-    private static boolean on(File filesDir, String relative) {
-        return new File(filesDir, relative).exists();
-    }
-
-    /**
-     * The game window (PrivateTraceActivity.onCreate): on a Duo, asks for the display mode at the current resolution whose refresh
-     * rate the frame cap paces evenly on (refreshFor). Never throws; logs the choice.
-     */
-    static void applyRefresh(android.app.Activity activity) {
-        try {
-            File filesDir = activity.getFilesDir();
-            if (!isDuo(filesDir)) return;
-            int fps = capFps(filesDir);
-            android.view.Display display = activity.getWindowManager().getDefaultDisplay();
-            android.view.Display.Mode current = display.getMode();
-            android.view.Display.Mode[] modes = display.getSupportedModes();
-            java.util.List<android.view.Display.Mode> same = new java.util.ArrayList<android.view.Display.Mode>();
-            for (android.view.Display.Mode m : modes) {
-                if (m.getPhysicalWidth() == current.getPhysicalWidth() && m.getPhysicalHeight() == current.getPhysicalHeight()) same.add(m);
-            }
-            float[] rates = new float[same.size()];
-            for (int i = 0; i < rates.length; ++i) rates[i] = same.get(i).getRefreshRate();
-            float target = refreshFor(fps, rates);
-            if (target == 0) {
-                android.util.Log.i(ShipLog.TAG, "DUO_REFRESH cap=" + fps + " kept " + current.getRefreshRate() + " Hz");
-                return;
-            }
-            for (android.view.Display.Mode m : same) {
-                if (Math.abs(m.getRefreshRate() - target) < 0.5f) {
-                    android.view.WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
-                    lp.preferredDisplayModeId = m.getModeId();
-                    activity.getWindow().setAttributes(lp);
-                    android.util.Log.i(ShipLog.TAG, "DUO_REFRESH cap=" + fps + " mode=" + m.getModeId() + " " + m.getRefreshRate() + " Hz");
-                    return;
-                }
-            }
-        } catch (RuntimeException e) {
-            android.util.Log.w(ShipLog.TAG, "DUO_REFRESH: " + e.getClass().getSimpleName());
-        }
-    }
-
-    /**
-     * The lowest of the panel's rates that is a whole multiple of fps (within 0.5 Hz), or 0 when fps is 0 or none fits. rates: the
-     * refresh rates of the display's modes at the current resolution.
-     */
-    static float refreshFor(int fps, float[] rates) {
-        if (fps <= 0 || rates == null) return 0;
-        float best = 0;
-        for (float r : rates) {
-            if (r + 0.5f < fps) continue;
-            float n = Math.round(r / fps);
-            if (n < 1 || Math.abs(r - n * fps) > 0.5f) continue;
-            if (best == 0 || r < best) best = r;
-        }
-        return best;
     }
 }

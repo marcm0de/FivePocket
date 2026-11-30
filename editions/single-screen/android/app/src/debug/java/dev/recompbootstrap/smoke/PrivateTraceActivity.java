@@ -240,7 +240,6 @@ public final class PrivateTraceActivity extends Activity {
         if(gameRequested)setGamepadLatch(PadLatch.on(getFilesDir())); // (2026-11-09: a tap shorter than one game frame reaches the game)
         if(gameRequested)gamepadInput=new PrivateGamepadInput(this);
         if(gameRequested)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if(gameRequested)DuoProfile.applyRefresh(this); // (fork: the Retroid Pocket Duo's refresh rate matched to the frame cap)
         int claimed=claimRequest(getFilesDir().getAbsolutePath(),requestId);
         if(InputDispatchOption.closesUsedRequest(claimed,getFilesDir(),requestId)){
             // Play, Home, back to the app: Android restarted this activity with the request that was already used.
