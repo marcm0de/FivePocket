@@ -39,6 +39,10 @@ jobs:
         env:
           URL: ${{ github.event.inputs.turnip_driver_url }}
         run: |
+          # a push build: the driver named in editions/single-screen/turnip-driver-url.txt (one https URL), if that file exists
+          if [ -z "$URL" ] && [ -f editions/single-screen/turnip-driver-url.txt ]; then
+            URL=$(head -n1 editions/single-screen/turnip-driver-url.txt | tr -d '\r ')
+          fi
           if [ -n "$URL" ]; then
             curl -fL --retry 3 -o "$RUNNER_TEMP/turnip.zip" "$URL"
             unzip -l "$RUNNER_TEMP/turnip.zip"
