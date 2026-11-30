@@ -7,6 +7,9 @@ name: build single-screen APK (fork)
 #     (base64 of the .der certificate). With them the APK is signed with that key, so it installs over an app signed with
 #     the same key without an uninstall (an uninstall deletes the saves). Without them the APK is left unsigned.
 on:
+  push:
+    branches: [duo-turnip-driver]
+    paths: ['editions/single-screen/**', '.github/workflows/build-single-screen-apk.yml']
   workflow_dispatch:
     inputs:
       turnip_driver_url:
