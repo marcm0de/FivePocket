@@ -44,6 +44,31 @@ final class TurnipDriver {
     static final String[] IDS = {"auto", "system", "bundled", "custom"};
     static final String[] LABELS = {"Automatic (default)", "System (Qualcomm)", "Built-in Turnip", "Your Turnip driver"};
 
+    // ------------------------------------------------------- Turnip rendering (Settings > Performance, the row after Graphics driver)
+    /** One word read by the loader before it opens a Turnip driver (debug/cpp/turnip_probe.h applyEnvironment); default = no file. */
+    static final String RENDER_FILE = "settings/turnip-render.txt";
+    static final int RENDER_DEFAULT = 0, RENDER_BANDWIDTH = 1, RENDER_GMEM = 2, RENDER_SYSMEM = 3;
+    static final String[] RENDER_IDS = {"default", "bandwidth", "gmem", "sysmem"};
+    static final String[] RENDER_LABELS = {"Driver default", "Tiled when it saves memory traffic", "Always tiled (GMEM)",
+            "Always direct (sysmem)"};
+    static final String[] RENDER_HINTS = {
+            "What the driver picks itself. The Duo driver draws straight to memory unless a pass needs tiles.",
+            "Mesa's usual rule: each pass is drawn in on-chip tiles when that moves less memory. Turnip only.",
+            "Every pass in on-chip tiles. Less memory traffic, more work per pass. Turnip only; for testing.",
+            "Every pass straight to memory. Turnip only; for testing."};
+
+    static int parseRender(byte[] content) {
+        if (content == null) return RENDER_DEFAULT;
+        String word = new String(content, StandardCharsets.US_ASCII).trim();
+        for (int i = 1; i < RENDER_IDS.length; ++i) if (RENDER_IDS[i].equals(word)) return i;
+        return RENDER_DEFAULT;
+    }
+
+    static byte[] renderContent(int value) {
+        if (value <= RENDER_DEFAULT || value >= RENDER_IDS.length) return null;
+        return (RENDER_IDS[value] + "\n").getBytes(StandardCharsets.US_ASCII);
+    }
+
     static final long MAX_LIBRARY_BYTES = 96L << 20, MAX_META_BYTES = 16 << 10;
     static final int MAX_ENTRIES = 64;
 

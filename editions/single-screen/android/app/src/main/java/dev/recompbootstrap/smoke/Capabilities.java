@@ -166,7 +166,7 @@ final class Capabilities {
             // exports RUMBLE_EXPORT (rumble()), and the row's text says which (SettingsSchema.hint(key, value, capabilities))
             return null;
         }
-        if (key.equals(SettingsSchema.GPU_DRIVER)) {
+        if (key.equals(SettingsSchema.GPU_DRIVER) || key.equals(SettingsSchema.TURNIP_RENDER)) {
             return null; // (fork: the app's own loader reads settings/gpu-driver.txt; any game build)
         }
         if (key.equals(SettingsSchema.MENU_MUSIC)) {

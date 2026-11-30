@@ -34,7 +34,8 @@ final class SettingsPages {
                     SettingsSchema.HAPTICS},
             // Update 1 haptics: Vibration stands last on Controls (lead's decision 2026-11-06, ALLOCATION.md §10); as its seventh row the
             // page shows five rows and scrolls under a four-line notice (nothing is cut; SettingsPagesTest grouping)
-            {SettingsSchema.PERFORMANCE_PRESET, SettingsSchema.MENU_MUSIC, SettingsSchema.GPU_DRIVER},   // (fork: the graphics driver)   // (next update: the launcher music; Display is full)
+            {SettingsSchema.PERFORMANCE_PRESET, SettingsSchema.MENU_MUSIC, SettingsSchema.GPU_DRIVER,
+                    SettingsSchema.TURNIP_RENDER},   // (fork: the graphics driver)   // (next update: the launcher music; Display is full)
             {SettingsSchema.MY_MUSIC, SettingsSchema.MY_MUSIC_VOLUME, SettingsSchema.MY_MUSIC_ORDER}, // (Update 1 P6)
             {}});
 
@@ -457,6 +458,7 @@ final class SettingsPages {
             case SettingsSchema.APP_ICON: return "Which FivePocket logo is the app's icon on your home screen.";
             case SettingsSchema.LANGUAGE: return "The language of the game's text and menus.";
             case SettingsSchema.MENU_MUSIC: return "Plays the game's music on this menu. It fades out when the game starts.";
+            case SettingsSchema.TURNIP_RENDER: return "How Turnip draws each pass: in on-chip tiles or straight to memory. Next start.";
             case SettingsSchema.GPU_DRIVER: {
                 String status = TurnipDriver.statusLine();   // (what the last start used, set when the Settings tab loads)
                 return status != null ? status : "The game's graphics driver. A on this row imports a Turnip driver .zip.";

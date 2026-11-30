@@ -178,6 +178,21 @@ inline void applyEnvironment(const std::string& files){
     const std::string cache=files+"/turnip/shader-cache";
     ::mkdir((files+"/turnip").c_str(),0700);::mkdir(cache.c_str(),0700);
     ::setenv("MESA_SHADER_CACHE_DIR",cache.c_str(),0);
+    // Fork: Settings > Performance > Turnip rendering (TurnipDriver.RENDER_FILE): how Turnip draws a render pass. Its one word:
+    //   bandwidth  TU_AUTOTUNE_ALGO=bandwidth (tiled in on-chip GMEM when that moves less memory; upstream Mesa's default)
+    //   gmem       TU_DEBUG=gmem   (always tiled)        sysmem  TU_DEBUG=sysmem (always straight to memory)
+    //   (no file)  the driver's own default (turnip-adreno722-duo: TU_AUTOTUNE_ALGO's default prefer_sysmem)
+    // turnip-env.txt below still wins for a name it sets.
+    if(FILE* r=std::fopen((files+"/settings/turnip-render.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"bandwidth"))::setenv("TU_AUTOTUNE_ALGO","bandwidth",1);
+            else if(!std::strcmp(word,"gmem"))::setenv("TU_DEBUG","gmem",1);
+            else if(!std::strcmp(word,"sysmem"))::setenv("TU_DEBUG","sysmem",1);
+            TURNIP_LOG("TURNIP_RENDER %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
     FILE* f=std::fopen((files+"/settings/turnip-env.txt").c_str(),"re");if(!f)return;
     char line[512];int taken=0;
     while(taken<32 && std::fgets(line,sizeof line,f)){
