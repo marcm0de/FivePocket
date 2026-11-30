@@ -55,6 +55,8 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 --no-configuration-cache :app:assemblePublic \
             -PturnipAuto="${AUTO:-a722}" ${{ steps.driver.outputs.arg }}
           ls -l app/build/outputs/apk/public/
+          unzip -l app/build/outputs/apk/public/*.apk | grep -E "lib/arm64-v8a/|assets/licenses/"
+          unzip -l app/build/outputs/apk/public/*.apk | grep -q "lib/arm64-v8a/libturnip_probe.so" || { echo "the Turnip loader is missing"; exit 1; }
       - name: Sign (when the signing secrets are set)
         env:
           KEY_PEM: ${{ secrets.FP_SIGNING_KEY_PEM }}
