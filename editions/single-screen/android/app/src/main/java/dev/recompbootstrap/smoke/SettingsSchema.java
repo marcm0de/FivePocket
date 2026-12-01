@@ -60,7 +60,11 @@ final class SettingsSchema {
             // when the game starts (debug/cpp/turnip_choice.h); Automatic = no file
             GPU_DRIVER = "gpuDriver",
             // fork: how Turnip draws (TurnipDriver.RENDER_*); settings/turnip-render.txt, read by the loader (default = no file)
-            TURNIP_RENDER = "turnipRender";
+            TURNIP_RENDER = "turnipRender",
+            // fork: Turnip Duo v7.12-mixed tuning (TU_Z_MIXED_LRZ, TU_Z_MIXED_TILES, TU_Z_TEXFAST/TU_Z_LODBIAS)
+            TURNIP_LRZ = "turnipLrz",
+            TURNIP_TILES = "turnipTiles",
+            TURNIP_TEXFAST = "turnipTexfast";
     /** Values of screenFill. */
     static final int SCREEN_FIT = 0, SCREEN_FILLED = 1;
     /** Values of touchControls. */
@@ -145,6 +149,12 @@ final class SettingsSchema {
             SettingSpec.choice(GPU_DRIVER, "Performance", "Graphics driver", TurnipDriver.IDS, TurnipDriver.LABELS, TurnipDriver.AUTO, false),
             SettingSpec.choice(TURNIP_RENDER, "Performance", "Turnip rendering", TurnipDriver.RENDER_IDS, TurnipDriver.RENDER_LABELS,
                     TurnipDriver.RENDER_DEFAULT, false),
+            SettingSpec.choice(TURNIP_LRZ, "Performance", "Turnip LRZ keep (-mixed)", TurnipDriver.LRZ_IDS, TurnipDriver.LRZ_LABELS,
+                    TurnipDriver.LRZ_OFF, false),
+            SettingSpec.choice(TURNIP_TILES, "Performance", "Turnip tile cap (-mixed)", TurnipDriver.TILES_IDS, TurnipDriver.TILES_LABELS,
+                    TurnipDriver.TILES_DEFAULT, false),
+            SettingSpec.choice(TURNIP_TEXFAST, "Performance", "Turnip texfast", TurnipDriver.TEXFAST_IDS, TurnipDriver.TEXFAST_LABELS,
+                    TurnipDriver.TEXFAST_DEFAULT, false),
             // Update 1 P6 My Music: the mode, the volume steps (MyMusicSettings.VOLUMES, default 80 %) and the order
             SettingSpec.choice(MY_MUSIC, "Music", "Mode", new String[] {"off", "everywhere"}, new String[] {"Off", "Everywhere"},
                     MY_MUSIC_OFF, false),
@@ -310,6 +320,9 @@ final class SettingsSchema {
         if (key.equals(APP_ICON)) return HINT_APP_ICON;
         if (key.equals(GPU_DRIVER)) return TurnipDriver.hint(value);
         if (key.equals(TURNIP_RENDER)) return value >= 0 && value < TurnipDriver.RENDER_HINTS.length ? TurnipDriver.RENDER_HINTS[value] : null;
+        if (key.equals(TURNIP_LRZ)) return value >= 0 && value < TurnipDriver.LRZ_HINTS.length ? TurnipDriver.LRZ_HINTS[value] : null;
+        if (key.equals(TURNIP_TILES)) return value >= 0 && value < TurnipDriver.TILES_HINTS.length ? TurnipDriver.TILES_HINTS[value] : null;
+        if (key.equals(TURNIP_TEXFAST)) return value >= 0 && value < TurnipDriver.TEXFAST_HINTS.length ? TurnipDriver.TEXFAST_HINTS[value] : null;
         if (key.equals(LANGUAGE)) return GameLanguage.HINT;
         if (value == 100) return null;
         if (key.equals(WORLD_TRAFFIC)) return "Moving cars the game adds around you.";

@@ -81,6 +81,9 @@ final class RuntimeMapping {
     static final String APP_ICON_TXT = AppIcon.FILE;
     static final String GPU_DRIVER_TXT = TurnipDriver.FILE;
     static final String TURNIP_RENDER_TXT = TurnipDriver.RENDER_FILE; // fork: "bandwidth" / "gmem" / "sysmem" (driver default: no file), read by the loader // fork: "system" / "bundled" / "custom" (Automatic: no file), read by the game window's loader
+    static final String TURNIP_LRZ_TXT = TurnipDriver.LRZ_FILE;
+    static final String TURNIP_TILES_TXT = TurnipDriver.TILES_FILE;
+    static final String TURNIP_TEXFAST_TXT = TurnipDriver.TEXFAST_FILE;
     static final String MENU_MUSIC_TXT = MenuMusic.FILE; // "off" when Menu music is off (on, the default: no file), read by the launcher (next update)
 
     /**
@@ -98,7 +101,7 @@ final class RuntimeMapping {
      * Files of the app's own (touch-controls), written by plan() like the setting files but never looked for in the game library
      * (no game build reads them, so they are not runtime files and not probe names).
      */
-    private static final List<String> APP_FILES = Collections.unmodifiableList(Arrays.asList(TOUCH_CONTROLS_TXT, SCREEN_TXT, HAPTICS_TXT, MY_MUSIC_TXT, MenuWords.FILE, MenuWords.QUICK_FILE, DLC_PACKS, APP_ICON_TXT, MENU_MUSIC_TXT, GPU_DRIVER_TXT, TURNIP_RENDER_TXT));   // (Update 1: one list, haptics, My Music, the side menu's menu.txt and quick-menu.txt: owned, never in the plan)
+    private static final List<String> APP_FILES = Collections.unmodifiableList(Arrays.asList(TOUCH_CONTROLS_TXT, SCREEN_TXT, HAPTICS_TXT, MY_MUSIC_TXT, MenuWords.FILE, MenuWords.QUICK_FILE, DLC_PACKS, APP_ICON_TXT, MENU_MUSIC_TXT, GPU_DRIVER_TXT, TURNIP_RENDER_TXT, TURNIP_LRZ_TXT, TURNIP_TILES_TXT, TURNIP_TEXFAST_TXT));   // (Update 1: one list, haptics, My Music, the side menu's menu.txt and quick-menu.txt: owned, never in the plan)
     /**
      * Developer test files of the world sliders (world_load.h). A stopped A/B script leaves one behind; the game
      * ignores a file that was there when it started, so removing a leftover changes no picture. Only ever removed.
@@ -305,6 +308,9 @@ final class RuntimeMapping {
         // fork: the graphics driver (Automatic, the default, is no file)
         want.put(GPU_DRIVER_TXT, TurnipDriver.content(capabilities.effective(SettingsSchema.GPU_DRIVER, settings.get(SettingsSchema.GPU_DRIVER))));
         want.put(TURNIP_RENDER_TXT, TurnipDriver.renderContent(capabilities.effective(SettingsSchema.TURNIP_RENDER, settings.get(SettingsSchema.TURNIP_RENDER))));
+        want.put(TURNIP_LRZ_TXT, TurnipDriver.lrzContent(capabilities.effective(SettingsSchema.TURNIP_LRZ, settings.get(SettingsSchema.TURNIP_LRZ))));
+        want.put(TURNIP_TILES_TXT, TurnipDriver.tilesContent(capabilities.effective(SettingsSchema.TURNIP_TILES, settings.get(SettingsSchema.TURNIP_TILES))));
+        want.put(TURNIP_TEXFAST_TXT, TurnipDriver.texfastContent(capabilities.effective(SettingsSchema.TURNIP_TEXFAST, settings.get(SettingsSchema.TURNIP_TEXFAST))));
 
         for (String leftover : REMOVE_ONLY) want.put(leftover, null);
 
@@ -422,6 +428,9 @@ final class RuntimeMapping {
         // fork: the graphics driver, read by the app's loader
         settings = supported(settings, capabilities, SettingsSchema.GPU_DRIVER, TurnipDriver.parse(files.exists(GPU_DRIVER_TXT) ? content(files, GPU_DRIVER_TXT) : null));
         settings = supported(settings, capabilities, SettingsSchema.TURNIP_RENDER, TurnipDriver.parseRender(files.exists(TURNIP_RENDER_TXT) ? content(files, TURNIP_RENDER_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_LRZ, TurnipDriver.parseLrz(files.exists(TURNIP_LRZ_TXT) ? content(files, TURNIP_LRZ_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_TILES, TurnipDriver.parseTiles(files.exists(TURNIP_TILES_TXT) ? content(files, TURNIP_TILES_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_TEXFAST, TurnipDriver.parseTexfast(files.exists(TURNIP_TEXFAST_TXT) ? content(files, TURNIP_TEXFAST_TXT) : null));
         return settings;
     }
 

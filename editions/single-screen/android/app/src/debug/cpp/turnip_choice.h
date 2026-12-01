@@ -121,7 +121,7 @@ inline Choice decide(const Inputs& in) {
                 if (RECOMP_TURNIP_AUTO_A722 && in.a722) reason = "auto-a722";
                 else if (RECOMP_TURNIP_AUTO_A730 && in.a730) reason = "auto-a730";
                 else return {false, Source::None, "other-gpu"};
-                want = in.bundledPresent ? Source::Bundled : in.customPresent ? Source::Custom : Source::None;
+                want = in.customPresent ? Source::Custom : in.bundledPresent ? Source::Bundled : Source::None;
                 if (want == Source::None) return {false, Source::None, "bundled-missing"};
                 break;
         }

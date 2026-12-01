@@ -59,26 +59,8 @@ final class DuoProfile {
      * log. Never throws. Needs the game code in place (SettingsStore saves nothing before it); a start before that tries again.
      */
     static String applyDefaults(File filesDir, boolean duo, Capabilities capabilities, SettingsStore.GameRunning running) {
-        try {
-            if (!duo) return "not a duo";
-            File record = new File(filesDir, RECORD);
-            if (record.exists()) return "done before";
-            if (new File(filesDir, RuntimeMapping.SETTINGS_JSON).exists()) {
-                writeRecord(record, "kept player settings");
-                return "kept player settings";
-            }
-            if (!new File(filesDir, "private-trace").isDirectory() || capabilities == null) return "waiting for the game code";
-            if (PerformancePresets.reason(capabilities, PerformancePresets.BATTERY) != null) return "battery preset not in this build";
-            if (running.check()) return "not now: the game is running";
-            SettingsStore store = new SettingsStore(filesDir, running);
-            Settings settings = store.load(capabilities).settings.with(SettingsSchema.PERFORMANCE_PRESET, PerformancePresets.BATTERY);
-            SettingsStore.SaveResult saved = store.save(settings, capabilities);
-            if (!saved.ok) return "not saved: " + (saved.refusedGameRunning ? "the game is running" : saved.error);
-            writeRecord(record, "battery");
-            return "battery preset saved";
-        } catch (IOException | RuntimeException e) {
-            return "not saved: " + e.getClass().getSimpleName();
-        }
+        // Fork: keep the original Max (60 fps) preset on Retroid Pocket Duo instead of forcing Battery (30 fps).
+        return "kept default preset";
     }
 
     /**

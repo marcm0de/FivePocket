@@ -69,6 +69,68 @@ final class TurnipDriver {
         return (RENDER_IDS[value] + "\n").getBytes(StandardCharsets.US_ASCII);
     }
 
+    // ------------------------------------------------------- Turnip -mixed tuning (Settings > Performance)
+    static final String LRZ_FILE = "settings/turnip-lrz.txt";
+    static final int LRZ_OFF = 0, LRZ_ON = 1;
+    static final String[] LRZ_IDS = {"off", "on"};
+    static final String[] LRZ_LABELS = {"Off (default)", "On (TU_Z_MIXED_LRZ=1)"};
+    static final String[] LRZ_HINTS = {
+            "Standard LRZ behaviour in -mixed.",
+            "Keep LRZ in more sysmem passes (-mixed v7.12+). Turn off if geometry goes missing."};
+
+    static int parseLrz(byte[] content) {
+        if (content == null) return LRZ_OFF;
+        return "on".equals(new String(content, StandardCharsets.US_ASCII).trim()) ? LRZ_ON : LRZ_OFF;
+    }
+
+    static byte[] lrzContent(int value) {
+        return value == LRZ_ON ? "on\n".getBytes(StandardCharsets.US_ASCII) : null;
+    }
+
+    static final String TILES_FILE = "settings/turnip-tiles.txt";
+    static final int TILES_DEFAULT = 0, TILES_20 = 1, TILES_32 = 2, TILES_40 = 3;
+    static final String[] TILES_IDS = {"default", "20", "32", "40"};
+    static final String[] TILES_LABELS = {"Default (25)", "20 tiles", "32 tiles", "40 tiles"};
+    static final String[] TILES_HINTS = {
+            "Driver default: passes with 25+ tiles go to sysmem (-mixed).",
+            "Send passes with 20+ tiles to sysmem (-mixed).",
+            "Allow up to 31 tiles in GMEM before falling back to sysmem (-mixed).",
+            "Allow up to 39 tiles in GMEM before falling back to sysmem (-mixed)."};
+
+    static int parseTiles(byte[] content) {
+        if (content == null) return TILES_DEFAULT;
+        String word = new String(content, StandardCharsets.US_ASCII).trim();
+        for (int i = 1; i < TILES_IDS.length; ++i) if (TILES_IDS[i].equals(word)) return i;
+        return TILES_DEFAULT;
+    }
+
+    static byte[] tilesContent(int value) {
+        if (value <= TILES_DEFAULT || value >= TILES_IDS.length) return null;
+        return (TILES_IDS[value] + "\n").getBytes(StandardCharsets.US_ASCII);
+    }
+
+    static final String TEXFAST_FILE = "settings/turnip-texfast.txt";
+    static final int TEXFAST_DEFAULT = 0, TEXFAST_OFF = 1, TEXFAST_LIGHT = 2, TEXFAST_STRONG = 3;
+    static final String[] TEXFAST_IDS = {"default", "off", "light", "strong"};
+    static final String[] TEXFAST_LABELS = {"Driver default (+0.45)", "Off (full quality)", "Light (+0.25)", "Strong (+0.60)"};
+    static final String[] TEXFAST_HINTS = {
+            "Turnip Duo default: aniso off, nearest mip, +0.45 LOD bias.",
+            "Disable texfast (TU_Z_TEXFAST=0): full texture filtering quality.",
+            "Lighter LOD bias (+0.25, TU_Z_LODBIAS=25): sharper distant textures.",
+            "Stronger LOD bias (+0.60, TU_Z_LODBIAS=60): less texture bandwidth."};
+
+    static int parseTexfast(byte[] content) {
+        if (content == null) return TEXFAST_DEFAULT;
+        String word = new String(content, StandardCharsets.US_ASCII).trim();
+        for (int i = 1; i < TEXFAST_IDS.length; ++i) if (TEXFAST_IDS[i].equals(word)) return i;
+        return TEXFAST_DEFAULT;
+    }
+
+    static byte[] texfastContent(int value) {
+        if (value <= TEXFAST_DEFAULT || value >= TEXFAST_IDS.length) return null;
+        return (TEXFAST_IDS[value] + "\n").getBytes(StandardCharsets.US_ASCII);
+    }
+
     static final long MAX_LIBRARY_BYTES = 96L << 20, MAX_META_BYTES = 16 << 10;
     static final int MAX_ENTRIES = 64;
 

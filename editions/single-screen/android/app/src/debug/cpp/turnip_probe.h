@@ -193,6 +193,35 @@ inline void applyEnvironment(const std::string& files){
         }
         std::fclose(r);
     }
+    // Fork: Settings > Performance > Turnip LRZ keep (-mixed) (TurnipDriver.LRZ_FILE): "on" -> TU_Z_MIXED_LRZ=1.
+    if(FILE* r=std::fopen((files+"/settings/turnip-lrz.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"on"))::setenv("TU_Z_MIXED_LRZ","1",1);
+            TURNIP_LOG("TURNIP_LRZ %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
+    // Fork: Settings > Performance > Turnip tile cap (-mixed) (TurnipDriver.TILES_FILE): "20" / "32" / "40" -> TU_Z_MIXED_TILES.
+    if(FILE* r=std::fopen((files+"/settings/turnip-tiles.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"20") || !std::strcmp(word,"32") || !std::strcmp(word,"40"))::setenv("TU_Z_MIXED_TILES",word,1);
+            TURNIP_LOG("TURNIP_TILES %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
+    // Fork: Settings > Performance > Turnip texfast (TurnipDriver.TEXFAST_FILE): "off" -> TU_Z_TEXFAST=0, "light"/"strong" -> TU_Z_LODBIAS.
+    if(FILE* r=std::fopen((files+"/settings/turnip-texfast.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"off"))::setenv("TU_Z_TEXFAST","0",1);
+            else if(!std::strcmp(word,"light"))::setenv("TU_Z_LODBIAS","25",1);
+            else if(!std::strcmp(word,"strong"))::setenv("TU_Z_LODBIAS","60",1);
+            TURNIP_LOG("TURNIP_TEXFAST %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
     FILE* f=std::fopen((files+"/settings/turnip-env.txt").c_str(),"re");if(!f)return;
     char line[512];int taken=0;
     while(taken<32 && std::fgets(line,sizeof line,f)){
