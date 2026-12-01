@@ -36,7 +36,7 @@ final class SettingsPages {
             // page shows five rows and scrolls under a four-line notice (nothing is cut; SettingsPagesTest grouping)
             {SettingsSchema.PERFORMANCE_PRESET, SettingsSchema.MENU_MUSIC, SettingsSchema.GPU_DRIVER,
                     SettingsSchema.TURNIP_RENDER, SettingsSchema.TURNIP_LRZ, SettingsSchema.TURNIP_TILES,
-                    SettingsSchema.TURNIP_TEXFAST},   // (fork: the graphics driver and Turnip tuning)
+                    SettingsSchema.TURNIP_TEXFAST, SettingsSchema.EARLY_SUBMIT},   // (fork: the graphics driver and Turnip tuning)
             {SettingsSchema.MY_MUSIC, SettingsSchema.MY_MUSIC_VOLUME, SettingsSchema.MY_MUSIC_ORDER}, // (Update 1 P6)
             {}});
 
@@ -463,6 +463,7 @@ final class SettingsPages {
             case SettingsSchema.TURNIP_LRZ: return "Keep LRZ in more sysmem passes on Turnip Duo v7.12-mixed. Next start.";
             case SettingsSchema.TURNIP_TILES: return "Tile count cap before -mixed falls back from GMEM to sysmem. Next start.";
             case SettingsSchema.TURNIP_TEXFAST: return "Texture bandwidth reduction (aniso off, nearest mip, LOD bias). Next start.";
+            case SettingsSchema.EARLY_SUBMIT: return "Submit earlier passes before G-buffer recording (diag-se-big). Same picture.";
             case SettingsSchema.GPU_DRIVER: {
                 String status = TurnipDriver.statusLine();   // (what the last start used, set when the Settings tab loads)
                 return status != null ? status : "The game's graphics driver. A on this row imports a Turnip driver .zip.";

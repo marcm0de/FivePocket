@@ -64,7 +64,9 @@ final class SettingsSchema {
             // fork: Turnip Duo v7.12-mixed tuning (TU_Z_MIXED_LRZ, TU_Z_MIXED_TILES, TU_Z_TEXFAST/TU_Z_LODBIAS)
             TURNIP_LRZ = "turnipLrz",
             TURNIP_TILES = "turnipTiles",
-            TURNIP_TEXFAST = "turnipTexfast";
+            TURNIP_TEXFAST = "turnipTexfast",
+            // fork: submit_early.h switch (private-trace/diag-se-big): overlap pre-pass GPU work with G-buffer recording
+            EARLY_SUBMIT = "earlySubmit";
     /** Values of screenFill. */
     static final int SCREEN_FIT = 0, SCREEN_FILLED = 1;
     /** Values of touchControls. */
@@ -155,6 +157,7 @@ final class SettingsSchema {
                     TurnipDriver.TILES_DEFAULT, false),
             SettingSpec.choice(TURNIP_TEXFAST, "Performance", "Turnip texfast", TurnipDriver.TEXFAST_IDS, TurnipDriver.TEXFAST_LABELS,
                     TurnipDriver.TEXFAST_DEFAULT, false),
+            SettingSpec.toggle(EARLY_SUBMIT, "Performance", "Early GPU submit"),
             // Update 1 P6 My Music: the mode, the volume steps (MyMusicSettings.VOLUMES, default 80 %) and the order
             SettingSpec.choice(MY_MUSIC, "Music", "Mode", new String[] {"off", "everywhere"}, new String[] {"Off", "Everywhere"},
                     MY_MUSIC_OFF, false),
@@ -323,6 +326,9 @@ final class SettingsSchema {
         if (key.equals(TURNIP_LRZ)) return value >= 0 && value < TurnipDriver.LRZ_HINTS.length ? TurnipDriver.LRZ_HINTS[value] : null;
         if (key.equals(TURNIP_TILES)) return value >= 0 && value < TurnipDriver.TILES_HINTS.length ? TurnipDriver.TILES_HINTS[value] : null;
         if (key.equals(TURNIP_TEXFAST)) return value >= 0 && value < TurnipDriver.TEXFAST_HINTS.length ? TurnipDriver.TEXFAST_HINTS[value] : null;
+        if (key.equals(EARLY_SUBMIT)) return value != 0
+                ? "Submits pending passes before the heaviest pass (diag-se-big) to overlap CPU and GPU work."
+                : "Default command buffer submission.";
         if (key.equals(LANGUAGE)) return GameLanguage.HINT;
         if (value == 100) return null;
         if (key.equals(WORLD_TRAFFIC)) return "Moving cars the game adds around you.";
