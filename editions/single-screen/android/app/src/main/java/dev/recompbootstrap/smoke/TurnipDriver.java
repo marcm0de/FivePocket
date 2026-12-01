@@ -52,10 +52,10 @@ final class TurnipDriver {
     static final String[] RENDER_LABELS = {"Driver default", "Tiled when it saves memory traffic", "Always tiled (GMEM)",
             "Always direct (sysmem)"};
     static final String[] RENDER_HINTS = {
-            "What the driver picks itself. The Duo driver draws straight to memory unless a pass needs tiles.",
+            "What the driver picks itself (with -mixed: its per-pass rule and the tile cap below). Recommended.",
             "Mesa's usual rule: each pass is drawn in on-chip tiles when that moves less memory. Turnip only.",
-            "Every pass in on-chip tiles. Less memory traffic, more work per pass. Turnip only; for testing.",
-            "Every pass straight to memory. Turnip only; for testing."};
+            "Every pass in on-chip tiles; overrides -mixed's per-pass rule and tile cap. For testing.",
+            "Every pass straight to memory; overrides -mixed's per-pass rule and tile cap. For testing."};
 
     static int parseRender(byte[] content) {
         if (content == null) return RENDER_DEFAULT;

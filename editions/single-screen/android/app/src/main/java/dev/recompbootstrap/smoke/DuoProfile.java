@@ -70,8 +70,9 @@ final class DuoProfile {
     static void atStart(File filesDir, SettingsStore.GameRunning running) {
         try {
             if (new File(filesDir, RECORD).exists() || !isDuo(filesDir)) return;
-            String outcome = applyDefaults(filesDir, true, CapabilityScanner.load(filesDir, SettingsScreen.inputOptionInApp()), running);
-            android.util.Log.i(ShipLog.TAG, "DUO_DEFAULTS " + outcome);
+            // (the preset stays the player's; only the record is written, once, so later starts skip this without a scan)
+            writeRecord(new File(filesDir, RECORD), "kept default preset");
+            android.util.Log.i(ShipLog.TAG, "DUO_DEFAULTS kept default preset");
         } catch (Exception e) {
             android.util.Log.w(ShipLog.TAG, "DUO_DEFAULTS: " + e.getClass().getSimpleName());
         }

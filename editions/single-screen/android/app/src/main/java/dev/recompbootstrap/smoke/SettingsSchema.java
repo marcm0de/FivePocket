@@ -157,7 +157,9 @@ final class SettingsSchema {
                     TurnipDriver.TILES_DEFAULT, false),
             SettingSpec.choice(TURNIP_TEXFAST, "Performance", "Turnip texfast", TurnipDriver.TEXFAST_IDS, TurnipDriver.TEXFAST_LABELS,
                     TurnipDriver.TEXFAST_DEFAULT, false),
-            SettingSpec.toggle(EARLY_SUBMIT, "Performance", "Early GPU submit"),
+            // (on by default: diag-se-big is one of the standing switches the app installs, config.json "switches"; off would
+            // delete it at the next save)
+            SettingSpec.toggleOn(EARLY_SUBMIT, "Performance", "Early GPU submit"),
             // Update 1 P6 My Music: the mode, the volume steps (MyMusicSettings.VOLUMES, default 80 %) and the order
             SettingSpec.choice(MY_MUSIC, "Music", "Mode", new String[] {"off", "everywhere"}, new String[] {"Off", "Everywhere"},
                     MY_MUSIC_OFF, false),
@@ -328,7 +330,7 @@ final class SettingsSchema {
         if (key.equals(TURNIP_TEXFAST)) return value >= 0 && value < TurnipDriver.TEXFAST_HINTS.length ? TurnipDriver.TEXFAST_HINTS[value] : null;
         if (key.equals(EARLY_SUBMIT)) return value != 0
                 ? "Submits pending passes before the heaviest pass (diag-se-big) to overlap CPU and GPU work."
-                : "Default command buffer submission.";
+                : "Off: the first submission waits for the heaviest pass to be recorded (slower; for testing).";
         if (key.equals(LANGUAGE)) return GameLanguage.HINT;
         if (value == 100) return null;
         if (key.equals(WORLD_TRAFFIC)) return "Moving cars the game adds around you.";
