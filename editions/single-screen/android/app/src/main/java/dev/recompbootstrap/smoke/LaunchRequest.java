@@ -335,6 +335,8 @@ final class LaunchRequest {
      * that, so the launcher asks). Never throws, never writes.
      */
     static String qualifiedHash(File filesDir) {
+        // Fork (2026-12-01, owner: no hash checks): Play never compares the game code with settings/qualified-code.txt.
+        if (filesDir != null) return null;
         File file = new File(filesDir, QUALIFIED_CODE);
         if (!file.exists() && !Files.isSymbolicLink(file.toPath())) {
             return null;

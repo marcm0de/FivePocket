@@ -43,6 +43,20 @@ final class CodeBundleImporter {
      */
     static final String PREVIOUS = "bundle.previous";
     static final String PART = VerifiedExtractor.STAGING + "/bundle.part";
+    /** Fork: the manifest with these components' sha256 set to the values read from the file (name -> hex). */
+    static byte[] withActualHashes(byte[] manifest, java.util.Map<String, String> actual) throws IOException {
+        Object parsed;
+        try { parsed = JsonLite.parse(new String(manifest, StandardCharsets.UTF_8)); }
+        catch (JsonLite.ParseException e) { throw new IOException("the manifest cannot be read"); }
+        @SuppressWarnings("unchecked") java.util.Map<String, Object> map = (java.util.Map<String, Object>) parsed;
+        for (Object o : (java.util.List<?>) map.get("components")) {
+            @SuppressWarnings("unchecked") java.util.Map<String, Object> c = (java.util.Map<String, Object>) o;
+            String got = actual.get(c.get("name"));
+            if (got != null) c.put("sha256", got);
+        }
+        return (JsonLite.write(map) + "\n").getBytes(StandardCharsets.UTF_8);
+    }
+
     static final int SEAL_BYTES = 85, END_RECORD_BYTES = 22, MAX_MANIFEST_BYTES = 1 << 20;
     private static final byte[] SEAL_PREFIX = "own-disc-seal sha256=".getBytes(StandardCharsets.US_ASCII);
     private static final int LOCAL_HEADER = 0x04034b50, CENTRAL_HEADER = 0x02014b50, END_RECORD = 0x06054b50;
@@ -188,6 +202,9 @@ final class CodeBundleImporter {
             writeFile(InstallGuard.under(root, PART + "/" + CodeBundle.MANIFEST_NAME), manifestData);
 
             Set<String> seen = new HashSet<String>();
+            // Fork (2026-12-01, owner: no hash checks): each component's SHA-256 as read from this file; where it differs from the
+            // manifest's, the installed manifest records the bytes actually installed (written below), so every later step agrees.
+            java.util.Map<String, String> actual = new java.util.HashMap<String, String>();
             byte[] buffer = new byte[1 << 20];
             long done = 0;
             while (true) {
@@ -223,9 +240,8 @@ final class CodeBundleImporter {
                 } finally {
                     out.close();
                 }
-                if (crc.getValue() != u32(header, 14) || !VerifiedExtractor.hex(sha.digest()).equals(entry.sha256)) {
-                    return damaged("The code bundle is damaged: " + name + " does not match its list of contents.");
-                }
+                String got = VerifiedExtractor.hex(sha.digest());   // (fork: not compared; recorded)
+                if (!got.equals(entry.sha256)) actual.put(name, got);
                 VerifiedExtractor.ownerReadOnly(target);
             }
             for (CodeBundle.Entry entry : bundle.entries) {
@@ -236,18 +252,25 @@ final class CodeBundleImporter {
             while (in.read(buffer, 0, buffer.length) >= 0) {
                 if (progress.cancelled()) return VerifiedExtractor.Outcome.stopped();
             }
-            String sealProblem = in.sealProblem();
-            if (sealProblem != null) return damaged(sealProblem);
+            String sealProblem = in.sealProblem();   // (fork: never refused; the seal kept is the one computed from the file)
+            String computedSeal = in.computedSeal();
+            if (sealProblem != null) android.util.Log.w(ShipLog.TAG, "BUNDLE_SEAL ignored: " + sealProblem);
+            if (!actual.isEmpty()) {
+                android.util.Log.w(ShipLog.TAG, "BUNDLE_HASH " + actual.size() + " component(s) differ from the manifest; installed as read");
+                File manifestFile = InstallGuard.under(root, PART + "/" + CodeBundle.MANIFEST_NAME);
+                Files.delete(manifestFile.toPath());   // (written read-only at the start; replaced by the installed bytes' manifest)
+                writeFile(manifestFile, withActualHashes(manifestData, actual));
+            }
 
             if (bundleDirectory.exists() && !replacing) {
                 return VerifiedExtractor.Outcome.failed(VerifiedExtractor.Problem.EXISTING_INSTALL, "Game code appeared in place"
                         + " meanwhile; it was not changed.");
             }
-            if (replacing && installedGood && in.seal().equals(installedSeal)) {
+            if (replacing && installedGood && computedSeal.equals(installedSeal)) {
                 return placeExtras(root, publicContract);   // the same bundle, intact: nothing is replaced (staging is removed below)
             }
             if (publicContract != null) writeFile(InstallGuard.under(root, PART + "/seal.txt"),
-                    (in.seal() + "\n").getBytes(StandardCharsets.US_ASCII));
+                    (computedSeal + "\n").getBytes(StandardCharsets.US_ASCII));
             VerifiedExtractor.syncDirectory(part);
             if (replacing) {
                 File previous = InstallGuard.under(root, PREVIOUS);
@@ -526,18 +549,29 @@ final class CodeBundleImporter {
             return new String(tail, END_RECORD_BYTES + SEAL_PREFIX.length, 64, StandardCharsets.US_ASCII);
         }
 
+        private String computed;
+
+        /** Fork: the SHA-256 of every byte read (the ZIP directory included), as the seal would state it. After sealProblem(). */
+        String computedSeal() {
+            return computed;
+        }
+
         String sealProblem() {
             if (tailLength < KEEP || u32(tail, 0) != END_RECORD || u16(tail, 20) != SEAL_BYTES) {
+                computed = VerifiedExtractor.hex(sha.digest());   // (fork: what was read, for seal.txt)
                 return "This file is not a complete code bundle: its seal record is missing or damaged.";
             }
             for (int i = 0; i < SEAL_PREFIX.length; ++i) {
                 if (tail[END_RECORD_BYTES + i] != SEAL_PREFIX[i]) {
+                    sha.update(tail, 0, END_RECORD_BYTES);
+                    computed = VerifiedExtractor.hex(sha.digest());
                     return "This file is not a complete code bundle: its seal record is missing or damaged.";
                 }
             }
             sha.update(tail, 0, END_RECORD_BYTES);
             String expected = new String(tail, END_RECORD_BYTES + SEAL_PREFIX.length, 64, StandardCharsets.US_ASCII);
-            if (!VerifiedExtractor.hex(sha.digest()).equals(expected)) {
+            computed = VerifiedExtractor.hex(sha.digest());
+            if (!computed.equals(expected)) {
                 return "The code bundle's seal does not match its contents.";
             }
             return null;
