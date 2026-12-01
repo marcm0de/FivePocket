@@ -11,3 +11,7 @@ extern "C" __attribute__((visibility("default"))) void recomp_turnip_probe_v1(co
 extern "C" __attribute__((visibility("default"))) void* recomp_turnip_open_v1(const char* files) {
     return files ? turnip_probe::runIfAsked(files) : nullptr;
 }
+// Fork (2026-11-30): the chosen driver's folder (turnip_choice.h: nativeLibraryDir or files/turnip/custom/); empty or null = as v1.
+extern "C" __attribute__((visibility("default"))) void* recomp_turnip_open_v2(const char* files, const char* driverDir) {
+    return files ? turnip_probe::open(files, driverDir ? driverDir : "") : nullptr;
+}

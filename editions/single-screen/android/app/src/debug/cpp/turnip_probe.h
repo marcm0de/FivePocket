@@ -30,10 +30,12 @@
 #include <adrenotools/driver.h>
 #include <android/log.h>
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -169,21 +171,94 @@ inline void probe(void* vk){
     vkDestroyInstance(instance,nullptr);
 }
 
+// Fork (2026-11-30): Mesa options for the player's tuning, applied before the driver is opened (Mesa reads them at device creation).
+// files/settings/turnip-env.txt: one NAME=VALUE per line; only names starting with TU_, FD_, IR3_ or MESA_ are taken (anything
+// else is ignored), at most 32 lines, values up to 255 characters. MESA_SHADER_CACHE_DIR defaults to files/turnip/shader-cache.
+inline void applyEnvironment(const std::string& files){
+    const std::string cache=files+"/turnip/shader-cache";
+    ::mkdir((files+"/turnip").c_str(),0700);::mkdir(cache.c_str(),0700);
+    ::setenv("MESA_SHADER_CACHE_DIR",cache.c_str(),0);
+    // Fork: Settings > Performance > Turnip rendering (TurnipDriver.RENDER_FILE): how Turnip draws a render pass. Its one word:
+    //   bandwidth  TU_AUTOTUNE_ALGO=bandwidth (tiled in on-chip GMEM when that moves less memory; upstream Mesa's default)
+    //   gmem       TU_DEBUG=gmem   (always tiled)        sysmem  TU_DEBUG=sysmem (always straight to memory)
+    //   (no file)  the driver's own default (turnip-adreno722-duo: TU_AUTOTUNE_ALGO's default prefer_sysmem)
+    // turnip-env.txt below still wins for a name it sets.
+    if(FILE* r=std::fopen((files+"/settings/turnip-render.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"bandwidth"))::setenv("TU_AUTOTUNE_ALGO","bandwidth",1);
+            else if(!std::strcmp(word,"gmem"))::setenv("TU_DEBUG","gmem",1);
+            else if(!std::strcmp(word,"sysmem"))::setenv("TU_DEBUG","sysmem",1);
+            TURNIP_LOG("TURNIP_RENDER %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
+    // Fork: Settings > Performance > Turnip LRZ keep (-mixed) (TurnipDriver.LRZ_FILE): "on" -> TU_Z_MIXED_LRZ=1.
+    if(FILE* r=std::fopen((files+"/settings/turnip-lrz.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"on"))::setenv("TU_Z_MIXED_LRZ","1",1);
+            TURNIP_LOG("TURNIP_LRZ %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
+    // Fork: Settings > Performance > Turnip tile cap (-mixed) (TurnipDriver.TILES_FILE): "20" / "32" / "40" -> TU_Z_MIXED_TILES.
+    if(FILE* r=std::fopen((files+"/settings/turnip-tiles.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"20") || !std::strcmp(word,"32") || !std::strcmp(word,"40"))::setenv("TU_Z_MIXED_TILES",word,1);
+            TURNIP_LOG("TURNIP_TILES %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
+    // Fork: Settings > Performance > Turnip texfast (TurnipDriver.TEXFAST_FILE): "off" -> TU_Z_TEXFAST=0, "light"/"strong" -> TU_Z_LODBIAS.
+    if(FILE* r=std::fopen((files+"/settings/turnip-texfast.txt").c_str(),"re")){
+        char word[32]={};if(std::fgets(word,sizeof word,r)){
+            for(char* c=word;*c;++c)if(*c=='\n' || *c=='\r' || *c==' '){*c=0;break;}
+            if(!std::strcmp(word,"off"))::setenv("TU_Z_TEXFAST","0",1);
+            else if(!std::strcmp(word,"light"))::setenv("TU_Z_LODBIAS","25",1);
+            else if(!std::strcmp(word,"strong"))::setenv("TU_Z_LODBIAS","60",1);
+            TURNIP_LOG("TURNIP_TEXFAST %s",word[0]?word:"-");
+        }
+        std::fclose(r);
+    }
+    FILE* f=std::fopen((files+"/settings/turnip-env.txt").c_str(),"re");if(!f)return;
+    char line[512];int taken=0;
+    while(taken<32 && std::fgets(line,sizeof line,f)){
+        std::size_t n=std::strlen(line);while(n && (line[n-1]=='\n' || line[n-1]=='\r' || line[n-1]==' '))line[--n]=0;
+        char* name=line;while(*name==' ' || *name=='\t')++name;
+        if(!*name || *name=='#')continue;
+        char* eq=std::strchr(name,'=');if(!eq || eq==name)continue;*eq=0;const char* value=eq+1;
+        const bool allowed=std::strncmp(name,"TU_",3)==0 || std::strncmp(name,"FD_",3)==0 || std::strncmp(name,"IR3_",4)==0 ||
+            std::strncmp(name,"MESA_",5)==0;
+        bool clean=std::strlen(value)<256;
+        for(const char* c=name;*c;++c)if(!((*c>='A' && *c<='Z') || (*c>='0' && *c<='9') || *c=='_'))clean=false;
+        if(!allowed || !clean){TURNIP_LOG("TURNIP_ENV ignored=%s",name);continue;}
+        ::setenv(name,value,1);++taken;
+        TURNIP_LOG("TURNIP_ENV %s=%s",name,value);
+    }
+    std::fclose(f);
+}
+
 // The whole probe. files = the app's files directory (runTrace's path). Returns nothing; never throws past here.
 // TURNIP GAME A/B (2026-11-22, qol-turnip2): returns the adrenotools handle (nullptr: the system driver stays); the instance probe runs
 // only with files/private-trace/diag-turnip-probe as well. The handle is then handed to the game library (private_trace_jni.cpp).
-// 2026-11-24 (default-on path): the loader has already chosen Turnip (turnip_choice.h); no switch is read here. The driver is the one
-// packaged in the app (beside the hook libraries in nativeLibraryDir), else files/turnip/ (the earlier test copies' pushed file).
-inline void* runIfAsked(const std::string& files){
+// Fork (2026-11-30): driverDir names the folder of the chosen libvulkan_freedreno.so (ending in '/'): nativeLibraryDir for the
+// bundled driver, files/turnip/custom/ for the player's own (turnip_choice.h). Empty: the bundled one, else files/turnip/ (as before).
+inline void* open(const std::string& files,std::string driverDir){
     const double t0=nowMs();
     const std::string hooks=ownLibraryDir();
-    const bool packaged=!hooks.empty() && ::access((hooks+"libvulkan_freedreno.so").c_str(),R_OK)==0;
-    const std::string driverDir=packaged?hooks:files+"/turnip/"; // must end in '/': adrenotools concatenates dir + name
+    if(driverDir.empty()){
+        const bool packaged=!hooks.empty() && ::access((hooks+"libvulkan_freedreno.so").c_str(),R_OK)==0;
+        driverDir=packaged?hooks:files+"/turnip/";
+    }
+    if(driverDir.back()!='/')driverDir+='/'; // adrenotools concatenates dir + name
     const bool present=::access((driverDir+"libvulkan_freedreno.so").c_str(),R_OK)==0;
     TURNIP_LOG("TURNIP_PRE adreno_mapped=%d vulkan_mapped=%d hooks=%s driver=%slibvulkan_freedreno.so driver_present=%d",
         int(mapped("vulkan.adreno.so")),int(mapped("libvulkan.so")),hooks.empty()?"-":hooks.c_str(),driverDir.c_str(),int(present));
     if(hooks.empty() || hooks.find("!/")!=std::string::npos){TURNIP_LOG("TURNIP_OPEN result=no-hook-dir");return nullptr;}
     if(!present){TURNIP_LOG("TURNIP_OPEN result=no-driver-file");return nullptr;}
+    applyEnvironment(files);
     void* handle=nullptr;
     try{
         void* vk=adrenotools_open_libvulkan(RTLD_NOW|RTLD_LOCAL,ADRENOTOOLS_DRIVER_CUSTOM,nullptr,hooks.c_str(),driverDir.c_str(),
@@ -196,5 +271,6 @@ inline void* runIfAsked(const std::string& files){
         int(mapped("libvulkan_freedreno.so")));
     return handle;
 }
+inline void* runIfAsked(const std::string& files){return open(files,std::string{});}
 #undef TURNIP_LOG
 }  // namespace turnip_probe

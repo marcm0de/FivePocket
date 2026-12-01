@@ -79,6 +79,12 @@ final class RuntimeMapping {
     static final String MY_MUSIC_TXT = "settings/my-music.txt";
     /** 2026-11-22 app icon: one word of AppIcon.IDS (no file = Pink/Blue Dusk), read by this app (AppIcon.reconcile). */
     static final String APP_ICON_TXT = AppIcon.FILE;
+    static final String GPU_DRIVER_TXT = TurnipDriver.FILE;
+    static final String TURNIP_RENDER_TXT = TurnipDriver.RENDER_FILE; // fork: "bandwidth" / "gmem" / "sysmem" (driver default: no file), read by the loader // fork: "system" / "bundled" / "custom" (Automatic: no file), read by the game window's loader
+    static final String TURNIP_LRZ_TXT = TurnipDriver.LRZ_FILE;
+    static final String TURNIP_TILES_TXT = TurnipDriver.TILES_FILE;
+    static final String TURNIP_TEXFAST_TXT = TurnipDriver.TEXFAST_FILE;
+    static final String EARLY_SUBMIT_BIG = "private-trace/diag-se-big"; // fork: submit_early.h ModeBig switch
     static final String MENU_MUSIC_TXT = MenuMusic.FILE; // "off" when Menu music is off (on, the default: no file), read by the launcher (next update)
 
     /**
@@ -96,7 +102,7 @@ final class RuntimeMapping {
      * Files of the app's own (touch-controls), written by plan() like the setting files but never looked for in the game library
      * (no game build reads them, so they are not runtime files and not probe names).
      */
-    private static final List<String> APP_FILES = Collections.unmodifiableList(Arrays.asList(TOUCH_CONTROLS_TXT, SCREEN_TXT, HAPTICS_TXT, MY_MUSIC_TXT, MenuWords.FILE, MenuWords.QUICK_FILE, DLC_PACKS, APP_ICON_TXT, MENU_MUSIC_TXT));   // (Update 1: one list, haptics, My Music, the side menu's menu.txt and quick-menu.txt: owned, never in the plan)
+    private static final List<String> APP_FILES = Collections.unmodifiableList(Arrays.asList(TOUCH_CONTROLS_TXT, SCREEN_TXT, HAPTICS_TXT, MY_MUSIC_TXT, MenuWords.FILE, MenuWords.QUICK_FILE, DLC_PACKS, APP_ICON_TXT, MENU_MUSIC_TXT, GPU_DRIVER_TXT, TURNIP_RENDER_TXT, TURNIP_LRZ_TXT, TURNIP_TILES_TXT, TURNIP_TEXFAST_TXT, EARLY_SUBMIT_BIG));   // (Update 1: one list, haptics, My Music, the side menu's menu.txt and quick-menu.txt: owned, never in the plan)
     /**
      * Developer test files of the world sliders (world_load.h). A stopped A/B script leaves one behind; the game
      * ignores a file that was there when it started, so removing a leftover changes no picture. Only ever removed.
@@ -300,6 +306,13 @@ final class RuntimeMapping {
         want.put(APP_ICON_TXT, icon == null ? null : text(icon));
         // next update: the launcher music switch (on, the default, is no file)
         want.put(MENU_MUSIC_TXT, MenuMusic.content(capabilities.effective(SettingsSchema.MENU_MUSIC, settings.get(SettingsSchema.MENU_MUSIC))));
+        // fork: the graphics driver (Automatic, the default, is no file)
+        want.put(GPU_DRIVER_TXT, TurnipDriver.content(capabilities.effective(SettingsSchema.GPU_DRIVER, settings.get(SettingsSchema.GPU_DRIVER))));
+        want.put(TURNIP_RENDER_TXT, TurnipDriver.renderContent(capabilities.effective(SettingsSchema.TURNIP_RENDER, settings.get(SettingsSchema.TURNIP_RENDER))));
+        want.put(TURNIP_LRZ_TXT, TurnipDriver.lrzContent(capabilities.effective(SettingsSchema.TURNIP_LRZ, settings.get(SettingsSchema.TURNIP_LRZ))));
+        want.put(TURNIP_TILES_TXT, TurnipDriver.tilesContent(capabilities.effective(SettingsSchema.TURNIP_TILES, settings.get(SettingsSchema.TURNIP_TILES))));
+        want.put(TURNIP_TEXFAST_TXT, TurnipDriver.texfastContent(capabilities.effective(SettingsSchema.TURNIP_TEXFAST, settings.get(SettingsSchema.TURNIP_TEXFAST))));
+        want.put(EARLY_SUBMIT_BIG, capabilities.effective(SettingsSchema.EARLY_SUBMIT, settings.get(SettingsSchema.EARLY_SUBMIT)) != 0 ? SWITCH : null);
 
         for (String leftover : REMOVE_ONLY) want.put(leftover, null);
 
@@ -414,6 +427,13 @@ final class RuntimeMapping {
         settings = supported(settings, capabilities, SettingsSchema.APP_ICON, AppIcon.parse(files.exists(APP_ICON_TXT) ? content(files, APP_ICON_TXT) : null));
         // next update: the launcher music switch, read by the app
         settings = supported(settings, capabilities, SettingsSchema.MENU_MUSIC, MenuMusic.enabled(files.exists(MENU_MUSIC_TXT) ? content(files, MENU_MUSIC_TXT) : null) ? 1 : 0);
+        // fork: the graphics driver, read by the app's loader
+        settings = supported(settings, capabilities, SettingsSchema.GPU_DRIVER, TurnipDriver.parse(files.exists(GPU_DRIVER_TXT) ? content(files, GPU_DRIVER_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_RENDER, TurnipDriver.parseRender(files.exists(TURNIP_RENDER_TXT) ? content(files, TURNIP_RENDER_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_LRZ, TurnipDriver.parseLrz(files.exists(TURNIP_LRZ_TXT) ? content(files, TURNIP_LRZ_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_TILES, TurnipDriver.parseTiles(files.exists(TURNIP_TILES_TXT) ? content(files, TURNIP_TILES_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.TURNIP_TEXFAST, TurnipDriver.parseTexfast(files.exists(TURNIP_TEXFAST_TXT) ? content(files, TURNIP_TEXFAST_TXT) : null));
+        settings = supported(settings, capabilities, SettingsSchema.EARLY_SUBMIT, files.exists(EARLY_SUBMIT_BIG) ? 1 : 0);
         return settings;
     }
 

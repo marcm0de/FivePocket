@@ -12,6 +12,19 @@ val shipAssets: String? = providers.gradleProperty("shipAssets").orNull
 // The public APK carries the Turnip loader code, the driver and its licences (src/turnip/); the loader picks Turnip only on the Adreno 730
 // (diag-turnip-off forces Qualcomm). -PturnipPublic=false builds the public APK without it.
 val turnipPublic: Boolean = providers.gradleProperty("turnipPublic").map { it != "false" }.getOrElse(true)
+// Fork (okkyun7-cmd, 2026-11-30): the player picks the driver (Settings > Performance > Graphics driver, TurnipDriver.java) and the
+// built-in driver is optional, so the loader no longer needs one exact file:
+//   -PturnipDriver=<path>          the built-in driver: an AdrenoTools .zip (e.g. Turnip-Duo-v7.5.zip from okkyun7-cmd/turnip-adreno722-duo)
+//                                  or a libvulkan_freedreno.so. Without it: src/turnip/jniLibs/arm64-v8a/libvulkan_freedreno.so when that
+//                                  file is there, else no built-in driver (the player imports one in Settings).
+//   -PturnipDriverSha256=<hex>     pins the built-in driver: the public build stops on any other file.
+//   -PturnipAuto=a722|a730|a722,a730|none   the GPUs "Automatic" picks Turnip on (default a722, the Retroid Pocket Duo's Adreno 722).
+val turnipDriverPath: String? = providers.gradleProperty("turnipDriver").orNull
+val turnipDriverSha256: String? = providers.gradleProperty("turnipDriverSha256").orNull?.lowercase()
+val turnipAuto: String = providers.gradleProperty("turnipAuto").getOrElse("a722")
+val turnipDriverSource: File? = turnipDriverPath?.let { File(it) }
+    ?: file("src/turnip/jniLibs/arm64-v8a/libvulkan_freedreno.so").takeIf { it.isFile }
+val turnipGenerated: File = layout.buildDirectory.dir("generated/turnip/jniLibs").get().asFile
 
 android {
     namespace = "dev.recompbootstrap.smoke"
@@ -48,7 +61,7 @@ android {
             // The loader (librecomp_private_debug.so) is a normal CMake target since ship week.
             // Turnip default-on path (lead 2026-11-24, test copies only): the loader picks Turnip on the Adreno 730 (CMakeLists.txt,
             // RECOMP_TURNIP); the driver ships in src/debug/jniLibs. Release, public and ship builds never get either.
-            externalNativeBuild { cmake { arguments += "-DRECOMP_TURNIP=ON" } }
+            externalNativeBuild { cmake { arguments += listOf("-DRECOMP_TURNIP=ON", "-DRECOMP_TURNIP_AUTO=$turnipAuto") } }
         }
         release {
             isMinifyEnabled = false
@@ -75,7 +88,7 @@ android {
             externalNativeBuild {
                 cmake {
                     arguments += "-DCMAKE_BUILD_TYPE=Debug"
-                    if (turnipPublic) arguments += "-DRECOMP_TURNIP=ON"   // (see turnipPublic above)
+                    if (turnipPublic) arguments += listOf("-DRECOMP_TURNIP=ON", "-DRECOMP_TURNIP_AUTO=$turnipAuto")   // (see turnipPublic above)
                 }
             }
         }
@@ -103,7 +116,7 @@ android {
         getByName("public") {
             assets.srcDir("src/public/assets")
             if (turnipPublic) {   // (see turnipPublic above)
-                jniLibs.srcDir("src/turnip/jniLibs")
+                jniLibs.srcDir(turnipGenerated)   // (fork: the built-in driver, if any, prepared by prepareTurnipDriver)
                 assets.srcDir("src/turnip/assets")
             }
         }
@@ -115,7 +128,7 @@ android {
         }
         getByName("debug") {
             java.setSrcDirs(emptyList<String>())
-            jniLibs.srcDir("src/turnip/jniLibs")   // Turnip default-on path: the packaged driver (debug test copies)
+            jniLibs.srcDir(turnipGenerated)   // Turnip default-on path: the packaged driver (debug test copies; fork: optional, prepareTurnipDriver)
         }
         getByName("ship") {
             if (shipAssets != null) {
@@ -181,8 +194,10 @@ tasks.matching { it.name == "prePublicBuild" }.configureEach {
     // Turnip (-PturnipPublic only): the Mesa 26.3.1 driver as measured (out-net, with the project's ir3 fmulz patch) and its licences.
     val turnipEnabled = turnipPublic
     val turnipDir = file("src/turnip")
+    // (fork: the licences stay pinned; the driver is the builder's choice, pinned only with -PturnipDriverSha256)
+    val turnipDriverFile = File(turnipGenerated, "arm64-v8a/libvulkan_freedreno.so")
+    val pinnedDriver = turnipDriverSha256
     val approvedTurnip = mapOf(
-        "jniLibs/arm64-v8a/libvulkan_freedreno.so" to "880bd04102754137175cdf61c1729f612ec62ec678ae7b4b2939156013b96c97",
         "assets/licenses/Mesa-license.txt" to "0d1a0472ecc81830e75c20d59b0ea02841e3db21255e0ebad97ab682c54d6615",
         "assets/licenses/Mesa-MIT.txt" to "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f",
         "assets/licenses/libadrenotools-BSD-2-Clause.txt" to "7ea796e199e46093c2f5c391697bce5abeacd02b7216aa0a84e5839afb5584f3")
@@ -233,9 +248,37 @@ tasks.matching { it.name == "prePublicBuild" }.configureEach {
             throw GradleException("The public app cannot package prebuilt game libraries.")
         // Turnip (-PturnipPublic): exactly the measured driver and its three licence files, byte for byte.
         if (turnipEnabled) {
-            val turnipFound = turnipDir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(turnipDir).invariantSeparatorsPath to sha256(it) }
+            val turnipFound = turnipDir.walkTopDown().filter { it.isFile && it.relativeTo(turnipDir).invariantSeparatorsPath.startsWith("assets/") }
+                .associate { it.relativeTo(turnipDir).invariantSeparatorsPath to sha256(it) }
             if (turnipFound != approvedTurnip)
-                throw GradleException("The public app's Turnip files are not the approved driver and licences: " + turnipFound.keys.sorted())
+                throw GradleException("The public app's Turnip licences are not the approved files: " + turnipFound.keys.sorted())
+            if (pinnedDriver != null && (!turnipDriverFile.isFile || sha256(turnipDriverFile) != pinnedDriver))
+                throw GradleException("The built-in Turnip driver is not the one -PturnipDriverSha256 names: " +
+                    (if (turnipDriverFile.isFile) sha256(turnipDriverFile) else "no driver"))
         }
     }
 }
+
+// Fork (2026-11-30): the built-in Turnip driver, copied (or unpacked from its AdrenoTools .zip) to the name the loader opens. With no
+// source the folder stays empty: the APK then has the loader but no driver, and the player imports one in Settings.
+val prepareTurnipDriver = tasks.register<Sync>("prepareTurnipDriver") {
+    into(File(turnipGenerated, "arm64-v8a"))
+    val source = turnipDriverSource
+    if (source != null) {
+        if (!source.isFile) throw GradleException("-PturnipDriver: no file at " + source)
+        if (source.name.endsWith(".zip", ignoreCase = true)) {
+            from(zipTree(source)) {
+                include("**/*.so")
+                eachFile { path = "libvulkan_freedreno.so" }
+                includeEmptyDirs = false
+            }
+        } else {
+            from(source) { rename { "libvulkan_freedreno.so" } }
+        }
+    }
+    doLast {
+        val so = File(turnipGenerated, "arm64-v8a/libvulkan_freedreno.so")
+        logger.lifecycle("Built-in Turnip driver: " + if (so.isFile) "${source} (${so.length()} bytes)" else "none (the player imports one)")
+    }
+}
+tasks.named("preBuild") { dependsOn(prepareTurnipDriver) }

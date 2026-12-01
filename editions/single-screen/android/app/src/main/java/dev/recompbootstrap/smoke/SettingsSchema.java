@@ -55,7 +55,18 @@ final class SettingsSchema {
             LANGUAGE = "language",
             // next update (owner 2026-11-24): the game's launcher music on the launcher (MenuMusic), on by default; settings/
             // menu-music.txt = "off" when off (no file when on), read by the app's launcher (MenuMusicPlayer)
-            MENU_MUSIC = "menuMusic";
+            MENU_MUSIC = "menuMusic",
+            // fork (okkyun7-cmd 2026-11-30): the Vulkan driver of the game (TurnipDriver); settings/gpu-driver.txt, read by the loader
+            // when the game starts (debug/cpp/turnip_choice.h); Automatic = no file
+            GPU_DRIVER = "gpuDriver",
+            // fork: how Turnip draws (TurnipDriver.RENDER_*); settings/turnip-render.txt, read by the loader (default = no file)
+            TURNIP_RENDER = "turnipRender",
+            // fork: Turnip Duo v7.12-mixed tuning (TU_Z_MIXED_LRZ, TU_Z_MIXED_TILES, TU_Z_TEXFAST/TU_Z_LODBIAS)
+            TURNIP_LRZ = "turnipLrz",
+            TURNIP_TILES = "turnipTiles",
+            TURNIP_TEXFAST = "turnipTexfast",
+            // fork: submit_early.h switch (private-trace/diag-se-big): overlap pre-pass GPU work with G-buffer recording
+            EARLY_SUBMIT = "earlySubmit";
     /** Values of screenFill. */
     static final int SCREEN_FIT = 0, SCREEN_FILLED = 1;
     /** Values of touchControls. */
@@ -136,6 +147,19 @@ final class SettingsSchema {
             SettingSpec.choice(LANGUAGE, "Performance", "Language", GameLanguage.IDS, GameLanguage.LABELS, GameLanguage.DEFAULT, false),
             // next update: the launcher music, the app's own row (same group as the app icon); the launcher shows it on Performance
             SettingSpec.toggleOn(MENU_MUSIC, "Performance", "Menu music"),
+            // fork: the graphics driver, the app's own row (same group); A on the row imports a Turnip driver .zip (SettingsScreen)
+            SettingSpec.choice(GPU_DRIVER, "Performance", "Graphics driver", TurnipDriver.IDS, TurnipDriver.LABELS, TurnipDriver.AUTO, false),
+            SettingSpec.choice(TURNIP_RENDER, "Performance", "Turnip rendering", TurnipDriver.RENDER_IDS, TurnipDriver.RENDER_LABELS,
+                    TurnipDriver.RENDER_DEFAULT, false),
+            SettingSpec.choice(TURNIP_LRZ, "Performance", "Turnip LRZ keep (-mixed)", TurnipDriver.LRZ_IDS, TurnipDriver.LRZ_LABELS,
+                    TurnipDriver.LRZ_OFF, false),
+            SettingSpec.choice(TURNIP_TILES, "Performance", "Turnip tile cap (-mixed)", TurnipDriver.TILES_IDS, TurnipDriver.TILES_LABELS,
+                    TurnipDriver.TILES_DEFAULT, false),
+            SettingSpec.choice(TURNIP_TEXFAST, "Performance", "Turnip texfast", TurnipDriver.TEXFAST_IDS, TurnipDriver.TEXFAST_LABELS,
+                    TurnipDriver.TEXFAST_DEFAULT, false),
+            // (on by default: diag-se-big is one of the standing switches the app installs, config.json "switches"; off would
+            // delete it at the next save)
+            SettingSpec.toggleOn(EARLY_SUBMIT, "Performance", "Early GPU submit"),
             // Update 1 P6 My Music: the mode, the volume steps (MyMusicSettings.VOLUMES, default 80 %) and the order
             SettingSpec.choice(MY_MUSIC, "Music", "Mode", new String[] {"off", "everywhere"}, new String[] {"Off", "Everywhere"},
                     MY_MUSIC_OFF, false),
@@ -299,6 +323,14 @@ final class SettingsSchema {
             return value == RumbleMapper.OFF ? HINT_HAPTICS_OFF : value == RumbleMapper.FULL ? HINT_HAPTICS_FULL : HINT_HAPTICS_LIGHT;
         }
         if (key.equals(APP_ICON)) return HINT_APP_ICON;
+        if (key.equals(GPU_DRIVER)) return TurnipDriver.hint(value);
+        if (key.equals(TURNIP_RENDER)) return value >= 0 && value < TurnipDriver.RENDER_HINTS.length ? TurnipDriver.RENDER_HINTS[value] : null;
+        if (key.equals(TURNIP_LRZ)) return value >= 0 && value < TurnipDriver.LRZ_HINTS.length ? TurnipDriver.LRZ_HINTS[value] : null;
+        if (key.equals(TURNIP_TILES)) return value >= 0 && value < TurnipDriver.TILES_HINTS.length ? TurnipDriver.TILES_HINTS[value] : null;
+        if (key.equals(TURNIP_TEXFAST)) return value >= 0 && value < TurnipDriver.TEXFAST_HINTS.length ? TurnipDriver.TEXFAST_HINTS[value] : null;
+        if (key.equals(EARLY_SUBMIT)) return value != 0
+                ? "Submits pending passes before the heaviest pass (diag-se-big) to overlap CPU and GPU work."
+                : "Off: the first submission waits for the heaviest pass to be recorded (slower; for testing).";
         if (key.equals(LANGUAGE)) return GameLanguage.HINT;
         if (value == 100) return null;
         if (key.equals(WORLD_TRAFFIC)) return "Moving cars the game adds around you.";

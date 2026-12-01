@@ -1,0 +1,99 @@
+name: build single-screen APK (fork)
+# Fork (okkyun7-cmd, 2026-11-30): builds the single-screen app (editions/single-screen) with the selectable Turnip driver.
+#   - Run it from the Actions tab (workflow_dispatch). The APK is uploaded as an artifact.
+#   - turnip_driver_url (optional): an AdrenoTools .zip to package as the built-in driver, e.g. a release asset of
+#     okkyun7-cmd/turnip-adreno722-duo. Empty: no built-in driver; import one in Settings > Performance > Graphics driver.
+#   - Signing (optional): repository secrets FP_SIGNING_KEY_PEM (the PKCS#8 PEM text) and FP_SIGNING_CERT_DER_B64
+#     (base64 of the .der certificate). With them the APK is signed with that key, so it installs over an app signed with
+#     the same key without an uninstall (an uninstall deletes the saves). Without them the APK is left unsigned.
+on:
+  push:
+    branches: [duo-turnip-driver]
+    paths: ['editions/single-screen/**', '.github/workflows/build-single-screen-apk.yml']
+  workflow_dispatch:
+    inputs:
+      turnip_driver_url:
+        description: 'Optional AdrenoTools .zip URL to bundle as the built-in Turnip driver'
+        required: false
+        default: ''
+      turnip_auto:
+        description: 'GPUs "Automatic" picks Turnip on (a722, a730, a722,a730, none)'
+        required: false
+        default: 'a722'
+permissions:
+  contents: write   # (the apk-unsigned branch: the aligned unsigned APK, for signing off GitHub)
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" \
+            "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+      - name: Built-in Turnip driver (optional)
+        id: driver
+        env:
+          URL: ${{ github.event.inputs.turnip_driver_url }}
+        run: |
+          # a push build: the driver named in editions/single-screen/turnip-driver-url.txt (one https URL), if that file exists
+          if [ -z "$URL" ] && [ -f editions/single-screen/turnip-driver-url.txt ]; then
+            URL=$(head -n1 editions/single-screen/turnip-driver-url.txt | tr -d '\r ')
+          fi
+          if [ -n "$URL" ]; then
+            curl -fL --retry 3 -o "$RUNNER_TEMP/turnip.zip" "$URL"
+            unzip -l "$RUNNER_TEMP/turnip.zip"
+            echo "arg=-PturnipDriver=$RUNNER_TEMP/turnip.zip" >> "$GITHUB_OUTPUT"
+          else
+            echo "arg=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build (public)
+        working-directory: editions/single-screen/android
+        env:
+          AUTO: ${{ github.event.inputs.turnip_auto }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 --no-configuration-cache :app:assemblePublic \
+            -PturnipAuto="${AUTO:-a722}" ${{ steps.driver.outputs.arg }}
+          ls -l app/build/outputs/apk/public/
+          unzip -l app/build/outputs/apk/public/*.apk | grep -E "lib/arm64-v8a/|assets/licenses/"
+          unzip -l app/build/outputs/apk/public/*.apk | grep -q "lib/arm64-v8a/libturnip_probe.so" || { echo "the Turnip loader is missing"; exit 1; }
+      - name: Sign (when the signing secrets are set)
+        env:
+          KEY_PEM: ${{ secrets.FP_SIGNING_KEY_PEM }}
+          CERT_B64: ${{ secrets.FP_SIGNING_CERT_DER_B64 }}
+        run: |
+          APK=$(ls editions/single-screen/android/app/build/outputs/apk/public/*.apk | head -1)
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          NAME="FivePocket-duo-$(date -u +%Y%m%d-%H%M)"
+          if [ -n "$KEY_PEM" ] && [ -n "$CERT_B64" ]; then
+            umask 077
+            printf '%s\n' "$KEY_PEM" > "$RUNNER_TEMP/key.pem"
+            openssl pkcs8 -topk8 -nocrypt -in "$RUNNER_TEMP/key.pem" -outform DER -out "$RUNNER_TEMP/key.pk8"
+            echo "$CERT_B64" | base64 -d > "$RUNNER_TEMP/cert.der"
+            BT="$ANDROID_HOME/build-tools/35.0.0"
+            "$BT/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" sign --key "$RUNNER_TEMP/key.pk8" --cert "$RUNNER_TEMP/cert.der" \
+              --out "$OUT/$NAME.apk" "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" verify --print-certs "$OUT/$NAME.apk"
+            rm -f "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/key.pk8"
+          else
+            echo "No signing secrets: the APK is unsigned (sign it before installing)."
+            cp "$APK" "$OUT/$NAME-unsigned.apk"
+          fi
+      - name: Push the aligned unsigned APK to the apk-unsigned branch
+        run: |
+          APK=$(ls editions/single-screen/android/app/build/outputs/apk/public/*.apk | head -1)
+          D="$RUNNER_TEMP/apkbranch"; mkdir -p "$D"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$APK" "$D/FivePocket-duo-unsigned.apk"
+          cd "$D" && git init -q -b apk-unsigned && git config user.name ci && git config user.email ci@users.noreply.github.com
+          echo "${GITHUB_SHA}" > SOURCE_COMMIT.txt
+          git add -A && git commit -q -m "unsigned APK of ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" apk-unsigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FivePocket-single-screen-apk
+          path: ${{ runner.temp }}/out/*.apk

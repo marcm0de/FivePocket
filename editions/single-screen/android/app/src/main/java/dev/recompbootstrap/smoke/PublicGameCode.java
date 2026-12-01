@@ -63,8 +63,8 @@ final class PublicGameCode implements ShipBundle {
         Profile profile = profiles.get(installedIndex(root, configs()));
         try {
             CodeBundle bundle = manifest(root);
-            List<String> older = olderPiecesIn(bundle, profile.config);
-            return older.isEmpty() ? profile.config : ShipConfig.parse(effectiveRecord(profile.record, older, profile.config));
+            byte[] record = bundleRecord(profile.record, bundle);   // (fork: the pins of the installed bundle)
+            return record == profile.record ? profile.config : ShipConfig.parse(record);
         } catch (IOException | RuntimeException none) { return profile.config; }
     }
 
@@ -157,10 +157,8 @@ final class PublicGameCode implements ShipBundle {
             String key = CodeBundle.ROLE_RUNTIME.equals(entry.role) ? entry.name : entry.role;
             ShipConfig.Piece piece = expected.get(key);
             if (piece == null || !seen.add(key)) return PublicCodeWords.EXTRA;
-            if (entry.bytes != piece.bytes || !entry.sha256.equals(piece.sha256)) {
-                ShipConfig.DataFile older = key.startsWith("runtime/") ? config.older(key.substring("runtime/".length())) : null;
-                if (older == null || entry.bytes != older.bytes || !entry.sha256.equals(older.sha256)) return PublicCodeWords.DIFFERENT;
-            }
+            // Fork (2026-12-01, owner: no hash checks): a component's bytes may differ from this app's pin (another build of the same
+            // game program); the record then takes the bundle's size and SHA-256 (bundleRecord). Only the parts themselves are required.
         }
         return seen.size() == expected.size() ? null : PublicCodeWords.COMPONENTS;
     }
@@ -204,6 +202,64 @@ final class PublicGameCode implements ShipBundle {
         return (JsonLite.write(map) + "\n").getBytes(StandardCharsets.UTF_8);
     }
 
+    /**
+     * Fork (2026-12-01, owner: no hash checks): the record this bundle runs with, every pinned piece it carries set to the bundle's own
+     * size and SHA-256 (the game library, the shader pack, the decoded image and the runtime pieces; never the game program, which
+     * picks the profile and must be the player's disc's), so the install, the readiness check and Play agree with what is installed.
+     * The record itself when nothing differs. Supersedes effectiveRecord: accepted older bytes are simply the bundle's bytes.
+     */
+    static byte[] bundleRecord(byte[] record, CodeBundle bundle) throws IOException {
+        Map<String, CodeBundle.Entry> byKey = new HashMap<String, CodeBundle.Entry>();
+        for (CodeBundle.Entry entry : bundle.entries) {
+            if (CodeBundle.ROLE_LIBRARY.equals(entry.role)) byKey.put("library", entry);
+            else if (CodeBundle.ROLE_SHADERS.equals(entry.role)) byKey.put("shaderPack", entry);
+            else if (CodeBundle.ROLE_IMAGE.equals(entry.role)) byKey.put("decoded.image.bin", entry);
+            else if (CodeBundle.ROLE_RUNTIME.equals(entry.role) && entry.name.startsWith("runtime/")) {
+                String path = entry.name.substring(8);
+                // (content-named data, inputs/(sha256).bin or a supplement named by its hash, keeps its pin: the start request names
+                // it by that hash, and ShipConfig refuses another; a bundle carrying other bytes there is refused at Play, as before)
+                if (ShipDataManifest.inputHash(path) == null && ShipDataManifest.supplementHashPrefix(path) == null) byKey.put(path, entry);
+            }
+        }
+        Object parsed;
+        try { parsed = JsonLite.parse(new String(record, StandardCharsets.UTF_8)); }
+        catch (JsonLite.ParseException e) { throw new IOException(PublicCodeWords.APP_RECORD); }
+        @SuppressWarnings("unchecked") Map<String, Object> map = (Map<String, Object>) parsed;
+        boolean changed = false;
+        Set<Object> repinned = new HashSet<Object>();
+        for (String top : new String[] {"library", "shaderPack"}) {
+            @SuppressWarnings("unchecked") Map<String, Object> pin = (Map<String, Object>) map.get(top);
+            changed |= repin(pin, byKey.get(top));
+        }
+        for (String list : new String[] {"data", "pieces"}) {
+            Object items = map.get(list);
+            if (!(items instanceof List)) continue;
+            for (Object o : (List<?>) items) {
+                @SuppressWarnings("unchecked") Map<String, Object> pin = (Map<String, Object>) o;
+                if (repin(pin, byKey.get(pin.get("path")))) { changed = true; repinned.add(pin.get("path")); }
+            }
+        }
+        if (!changed) return record;
+        // (accepted older bytes for a path whose pin is now the bundle's own: no longer listed, which ShipConfig refuses for a pin)
+        Object olderList = map.get("acceptedOlderPieces");
+        if (olderList instanceof List) {
+            List<Object> still = new ArrayList<Object>();
+            for (Object o : (List<?>) olderList) if (!repinned.contains(((Map<?, ?>) o).get("path"))) still.add(o);
+            if (still.isEmpty()) map.remove("acceptedOlderPieces"); else map.put("acceptedOlderPieces", still);
+        }
+        return (JsonLite.write(map) + "\n").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static boolean repin(Map<String, Object> pin, CodeBundle.Entry entry) {
+        if (pin == null || entry == null) return false;
+        Object size = pin.get("size");
+        boolean same = size instanceof Number && ((Number) size).longValue() == entry.bytes && entry.sha256.equals(pin.get("sha256"));
+        if (same) return false;
+        pin.put("size", Long.valueOf(entry.bytes));
+        pin.put("sha256", entry.sha256);
+        return true;
+    }
+
     /** The installed bundle is an earlier builder's that the app still accepts: the bundle screen's quiet line (PublicCodeWords.OLDER_BUILDER). */
     boolean olderBuild() {
         try {
@@ -237,8 +293,7 @@ final class PublicGameCode implements ShipBundle {
             for (CodeBundle.Entry entry : bundle.entries) {
                 if (CodeBundle.placedOutside(entry.role)) continue;   // moved into the game's folders after the import (BundleExtras)
                 File file = InstallGuard.under(root, "bundle/" + entry.name);
-                if (!ShipFiles.regularFileIn(files, file) || file.length() != entry.bytes
-                        || !entry.sha256.equals(ShipFiles.sha256Of(file))) return PublicCodeWords.CHANGED;
+                if (!ShipFiles.regularFileIn(files, file) || file.length() != entry.bytes) return PublicCodeWords.CHANGED;   // (fork: size only)
             }
             return null;
         } catch (IOException | RuntimeException e) { return PublicCodeWords.MISSING.equals(e.getMessage()) ? PublicCodeWords.MISSING
@@ -252,7 +307,7 @@ final class PublicGameCode implements ShipBundle {
         Profile profile = profiles.get(select(bundle, configs()));   // the installed bundle's profile: its record, request and pins
         String problem = contractProblem(bundle, profile.config);
         if (problem != null) throw new IOException(problem);
-        byte[] record = effectiveRecord(profile.record, olderPiecesIn(bundle, profile.config), profile.config);
+        byte[] record = bundleRecord(profile.record, bundle);   // (fork: the pins of the installed bundle)
         ShipConfig config = record == profile.record ? profile.config : ShipConfig.parse(record);   // (the pins this bundle runs with)
         seal(root);
         if (ShipConfig.ASSET.equals(asset)) return new ByteArrayInputStream(record);
